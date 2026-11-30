@@ -35,10 +35,15 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
+
 ### Ditambahkan
 
 - Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
 - Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
+- Config `htaccess_options` (`FILEMANAGER_HTACCESS_OPTIONS`) untuk melewati baris `Options -ExecCGI -Indexes` di `.htaccess` pada server tanpa `AllowOverride Options` (#11).
+- Jejak audit: event `FilemanagerActionPerformed` + `Log::info` (user, aksi, path, IP) untuk unggah, hapus, ubah nama, tempel, buat, duplikasi, crop, simpan; config `audit_log` (#11).
+- Config `use_app_url` (`FILEMANAGER_USE_APP_URL`) agar URL berkas memakai host `app.url`, bukan header `Host` request (#11).
+- README: syarat `AllowOverride`, `TrustHosts`/`APP_URL`, serta `FollowSymLinks`/`open_basedir` untuk aset symlink (#11).
 
 ### Dihapus
 
