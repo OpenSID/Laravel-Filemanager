@@ -35,21 +35,15 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
-- `ThumbnailGenerator` tidak lagi meninggalkan 2 berkas `rfmIn*`/`rfmOut*` di direktori temp setiap pembuatan thumbnail (#14).
-- Kunci terjemahan `Upload_error` dan `Refresh` ditambahkan, `Upload_message` disinkronkan ke `en_EN`; test baru menjaga kunci yang dipakai kode selalu ada di kedua bahasa (#14).
-- `humanFileSize()` baru naik satuan pada 1024 (512 B tidak lagi tampil "1 KB") dan menampilkan hingga 2 desimal (#14).
-- Unggahan yang ditolak PHP (`UPLOAD_ERR_*`) kini dilaporkan dengan pesan galat, bukan dibuang diam-diam (#14).
-- Unggah ke folder yang belum ada ditolak agar folder tidak dibuat tanpa `.htaccess`/`index.html` (#14).
-- Unduh dengan nama folder menghasilkan 404, bukan galat 500 (`fileExists()` menggantikan `exists()`) (#14).
-- Salin/tempel folder kini menyalin isinya secara rekursif (termasuk thumbnail) alih-alih gagal dengan "wrong action" (#14).
-- `composer.json` kini mendeklarasikan dependensi yang dipakai langsung (`illuminate/support|http|routing|filesystem|console`, `league/flysystem`, `league/mime-type-detection`, `ext-mbstring`, `ext-fileinfo`), `ext-gd`/`ext-imagick`/`ext-intl` di `suggest`, dan `minimum-stability: dev` dihapus (#15).
-- URL `/filemanager/...` hard-code di `include.js` dan aksi `crop_image` di `dialog.blade.php` diganti `window.FILEMANAGER_ROUTES` dari `route()`, sehingga `route_prefix` kustom dan instalasi sub-folder berfungsi (#15).
-- Tombol "Berkas Baru" (saat `text_editing_enabled` aktif) menampilkan "no action passed": aksi `ajax?action=new_file_form` dipulihkan (#15).
 
 ### Ditambahkan
 
 - Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
 - Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
+- Config `htaccess_options` (`FILEMANAGER_HTACCESS_OPTIONS`) untuk melewati baris `Options -ExecCGI -Indexes` di `.htaccess` pada server tanpa `AllowOverride Options` (#11).
+- Jejak audit: event `FilemanagerActionPerformed` + `Log::info` (user, aksi, path, IP) untuk unggah, hapus, ubah nama, tempel, buat, duplikasi, crop, simpan; config `audit_log` (#11).
+- Config `use_app_url` (`FILEMANAGER_USE_APP_URL`) agar URL berkas memakai host `app.url`, bukan header `Host` request (#11).
+- README: syarat `AllowOverride`, `TrustHosts`/`APP_URL`, serta `FollowSymLinks`/`open_basedir` untuk aset symlink (#11).
 
 ### Dihapus
 
