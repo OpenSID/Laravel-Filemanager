@@ -7,6 +7,18 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Diperbaiki
+
+- Unggahan berkas > 2 MB gagal (HTTP 413) di hosting dengan `post_max_size`/
+  `upload_max_filesize` 2M: ukuran potongan uploader tetap 2 MiB, sehingga satu
+  request (potongan + overhead multipart) melebihi batas PHP. Ukuran potongan
+  kini dihitung dari batas PHP yang berlaku (`FilemanagerConfig::maxChunkSizeBytes()`,
+  dikurangi cadangan 128 KiB, antara 256 KiB dan 2 MiB). Panel unggah juga
+  meneruskan `max_upload_size` ke uploader agar berkas terlalu besar ditolak
+  sebelum dikirim, menampilkan "Ukuran maksimal per berkas", dan memberi pesan
+  jelas untuk HTTP 413/respons kosong (`OpenSID/Laravel-Filemanager` #29,
+  `OpenSID/OpenSID` #12193).
+
 ### Keamanan
 
 - `DownloadController`: `path` kosong kini diarahkan ke `base_folder` (bukan root disk) dan `fullPath` dicek ulang terhadap `base_folder` (#7).
@@ -20,17 +32,13 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - `include.js`: pembersih nama klien membuang semua kutip/garis miring dan duplikat berkas tidak lagi merangkai HTML dari nama berkas (DOM XSS) (#10).
 - Perbarui jQuery 3.1.1 → 3.7.1 dan jQuery UI 1.12.1 → 1.13.3; versi aset dicatat di README/`package.json` dan dipantau Dependabot npm (#10).
 - Hapus aset tak terpakai: `jquery.fileupload-angular.js`, `jquery.fileupload-jquery-ui.js`, `vendor/jquery.ui.widget.js`, `*-noscript.css`, `*.map` (#10).
-### Diperbaiki
 
-- README: URL dialog `/filemanager/dialog` (404) diganti `route('filemanager.dialog')`/`filemanager_base_url()` (#16).
-- README: contoh TinyMCE membaca `message.url` dengan pengecekan `origin` + `sender`, bukan `message.content` (#16).
-- README: `filebrowserUploadUrl` CKEditor dihapus dari contoh dan keterbatasannya dijelaskan (#16).
-- README: contoh konfigurasi disamakan dengan default sebenarnya; `permissions`, `max_upload_size`, `extensions`, `text_editing_enabled` didokumentasikan (#16).
-- Teks modal crop dan template unggah kini lewat berkas bahasa `id`/`en_EN` (#16).
+### Diperbaiki
 
 ### Ditambahkan
 
 - Test aksi `ExecuteController`, Gate bawaan, `DialogController` (sort, breadcrumb, apply) dan batas chunk `UploadController` (#16).
+
 
 ## [1.1.0] - 2026-10-23
 
