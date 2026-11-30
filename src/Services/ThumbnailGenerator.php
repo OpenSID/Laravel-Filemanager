@@ -43,7 +43,7 @@ class ThumbnailGenerator
             $tmpIn = $this->tempFile('rfmIn', $extension);
             $tmpOut = $this->tempFile('rfmOut', $extension);
 
-            file_put_contents($tmpIn, $source->get($sourcePath));
+            $this->streamToLocal($source->readStream($sourcePath), $tmpIn);
 
             // Image-bomb guard: a few-MB PNG can declare tens of thousands
             // of pixels per side; GD would then die with a fatal
@@ -65,9 +65,16 @@ class ThumbnailGenerator
                 ->fit(Fit::Crop, $width, $height)
                 ->save($tmpOut);
 
-            Storage::disk($thumbDisk)->put($thumbPath, file_get_contents($tmpOut));
+            $out = fopen($tmpOut, 'rb');
+            try {
+                $written = Storage::disk($thumbDisk)->writeStream($thumbPath, $out);
+            } finally {
+                if (is_resource($out)) {
+                    fclose($out);
+                }
+            }
 
-            return true;
+            return $written !== false;
         } catch (\Throwable) {
             // Never let a thumbnail failure take down the file operation
             // that triggered it (upload/rename/etc already succeeded by
@@ -81,6 +88,25 @@ class ThumbnailGenerator
                     @unlink($tmp);
                 }
             }
+        }
+    }
+
+    /**
+     * @param  resource|null  $stream
+     */
+    protected function streamToLocal($stream, string $localPath): void
+    {
+        if (! is_resource($stream)) {
+            throw new \RuntimeException('Unable to read source image.');
+        }
+
+        $target = fopen($localPath, 'wb');
+
+        try {
+            stream_copy_to_stream($stream, $target);
+        } finally {
+            fclose($target);
+            fclose($stream);
         }
     }
 
