@@ -37,7 +37,14 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Ditambahkan
 
+- Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
+- Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
 - Test aksi `ExecuteController`, Gate bawaan, `DialogController` (sort, breadcrumb, apply) dan batas chunk `UploadController` (#16).
+
+### Dihapus
+
+- Kunci config mati `default_language` dan `languages`; bahasa dialog mengikuti *locale* aplikasi host (#15).
+
 
 
 ## [1.1.0] - 2026-10-23
