@@ -7,6 +7,18 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Diperbaiki
+
+- Unggahan berkas > 2 MB gagal (HTTP 413) di hosting dengan `post_max_size`/
+  `upload_max_filesize` 2M: ukuran potongan uploader tetap 2 MiB, sehingga satu
+  request (potongan + overhead multipart) melebihi batas PHP. Ukuran potongan
+  kini dihitung dari batas PHP yang berlaku (`FilemanagerConfig::maxChunkSizeBytes()`,
+  dikurangi cadangan 128 KiB, antara 256 KiB dan 2 MiB). Panel unggah juga
+  meneruskan `max_upload_size` ke uploader agar berkas terlalu besar ditolak
+  sebelum dikirim, menampilkan "Ukuran maksimal per berkas", dan memberi pesan
+  jelas untuk HTTP 413/respons kosong (`OpenSID/Laravel-Filemanager` #29,
+  `OpenSID/OpenSID` #12193).
+
 ### Keamanan
 
 - `DownloadController`: `path` kosong kini diarahkan ke `base_folder` (bukan root disk) dan `fullPath` dicek ulang terhadap `base_folder` (#7).
@@ -20,6 +32,19 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - `include.js`: pembersih nama klien membuang semua kutip/garis miring dan duplikat berkas tidak lagi merangkai HTML dari nama berkas (DOM XSS) (#10).
 - Perbarui jQuery 3.1.1 → 3.7.1 dan jQuery UI 1.12.1 → 1.13.3; versi aset dicatat di README/`package.json` dan dipantau Dependabot npm (#10).
 - Hapus aset tak terpakai: `jquery.fileupload-angular.js`, `jquery.fileupload-jquery-ui.js`, `vendor/jquery.ui.widget.js`, `*-noscript.css`, `*.map` (#10).
+
+### Diperbaiki
+
+- `ThumbnailGenerator` tidak lagi meninggalkan 2 berkas `rfmIn*`/`rfmOut*` di direktori temp setiap pembuatan thumbnail (#14).
+- Kunci terjemahan `Upload_error` dan `Refresh` ditambahkan, `Upload_message` disinkronkan ke `en_EN`; test baru menjaga kunci yang dipakai kode selalu ada di kedua bahasa (#14).
+- `humanFileSize()` baru naik satuan pada 1024 (512 B tidak lagi tampil "1 KB") dan menampilkan hingga 2 desimal (#14).
+- Unggahan yang ditolak PHP (`UPLOAD_ERR_*`) kini dilaporkan dengan pesan galat, bukan dibuang diam-diam (#14).
+- Unggah ke folder yang belum ada ditolak agar folder tidak dibuat tanpa `.htaccess`/`index.html` (#14).
+- Unduh dengan nama folder menghasilkan 404, bukan galat 500 (`fileExists()` menggantikan `exists()`) (#14).
+- Salin/tempel folder kini menyalin isinya secara rekursif (termasuk thumbnail) alih-alih gagal dengan "wrong action" (#14).
+- Dialog tidak lagi HTTP 500 saat `multiple`/`popup`/`crossdomain`/`relative_url`/`field_id`/`editor`/`callback`/`type` dikirim sebagai array (#11).
+- Exception storage (disk `throw => true`) di `ExecuteController`/`UploadController` dilaporkan via `report()` dan dijawab HTTP 200 dengan pesan generik, bukan 500 (#11).
+
 ### Ditambahkan
 
 - Config `htaccess_options` (`FILEMANAGER_HTACCESS_OPTIONS`) untuk melewati baris `Options -ExecCGI -Indexes` di `.htaccess` pada server tanpa `AllowOverride Options` (#11).
@@ -27,10 +52,6 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - Config `use_app_url` (`FILEMANAGER_USE_APP_URL`) agar URL berkas memakai host `app.url`, bukan header `Host` request (#11).
 - README: syarat `AllowOverride`, `TrustHosts`/`APP_URL`, serta `FollowSymLinks`/`open_basedir` untuk aset symlink (#11).
 
-### Diperbaiki
-
-- Dialog tidak lagi HTTP 500 saat `multiple`/`popup`/`crossdomain`/`relative_url`/`field_id`/`editor`/`callback`/`type` dikirim sebagai array (#11).
-- Exception storage (disk `throw => true`) di `ExecuteController`/`UploadController` dilaporkan via `report()` dan dijawab HTTP 200 dengan pesan generik, bukan 500 (#11).
 
 ## [1.1.0] - 2026-10-23
 
