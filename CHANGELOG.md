@@ -42,15 +42,20 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - Unggah ke folder yang belum ada ditolak agar folder tidak dibuat tanpa `.htaccess`/`index.html` (#14).
 - Unduh dengan nama folder menghasilkan 404, bukan galat 500 (`fileExists()` menggantikan `exists()`) (#14).
 - Salin/tempel folder kini menyalin isinya secara rekursif (termasuk thumbnail) alih-alih gagal dengan "wrong action" (#14).
-- Dialog tidak lagi HTTP 500 saat `multiple`/`popup`/`crossdomain`/`relative_url`/`field_id`/`editor`/`callback`/`type` dikirim sebagai array (#11).
-- Exception storage (disk `throw => true`) di `ExecuteController`/`UploadController` dilaporkan via `report()` dan dijawab HTTP 200 dengan pesan generik, bukan 500 (#11).
 
 ### Ditambahkan
 
+- Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
+- Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
 - Config `htaccess_options` (`FILEMANAGER_HTACCESS_OPTIONS`) untuk melewati baris `Options -ExecCGI -Indexes` di `.htaccess` pada server tanpa `AllowOverride Options` (#11).
 - Jejak audit: event `FilemanagerActionPerformed` + `Log::info` (user, aksi, path, IP) untuk unggah, hapus, ubah nama, tempel, buat, duplikasi, crop, simpan; config `audit_log` (#11).
 - Config `use_app_url` (`FILEMANAGER_USE_APP_URL`) agar URL berkas memakai host `app.url`, bukan header `Host` request (#11).
 - README: syarat `AllowOverride`, `TrustHosts`/`APP_URL`, serta `FollowSymLinks`/`open_basedir` untuk aset symlink (#11).
+
+### Dihapus
+
+- Kunci config mati `default_language` dan `languages`; bahasa dialog mengikuti *locale* aplikasi host (#15).
+
 
 
 ## [1.1.0] - 2026-10-23
