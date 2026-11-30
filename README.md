@@ -61,7 +61,11 @@ return [
     |--------------------------------------------------------------------------
     | Base Folder
     |--------------------------------------------------------------------------
-    | Folder dasar di dalam disk tempat file akan dikelola.
+    | Folder dasar di dalam disk tempat file akan dikelola, relatif terhadap
+    | root disk. Demi kompatibilitas, path relatif base_path() juga diterima
+    | bila diawali root disk (root base_path('desa/upload') + 'desa/upload/media'
+    | => 'media'); nilai yang sudah menjadi akhiran root disk berarti seluruh
+    | disk. Prefiks dicocokkan per segmen path utuh ('desa' ≠ 'desa2').
     */
     'base_folder' => env('FILEMANAGER_BASE_FOLDER', 'desa/upload'),
 
@@ -175,6 +179,28 @@ Konfigurasi `.htaccess` otomatis aktif dengan aturan:
 - `X-Content-Type-Options: nosniff` untuk semua berkas; `Content-Disposition: attachment` + `Content-Security-Policy` untuk `.svg`/`.xml`/`.html`
 - `Content-Disposition: attachment` untuk dokumen PDF/Office (`pdf`, `doc(x)`, `xls(x)`, `ppt(x)`, `odt`, `ods`, `odp`, `rtf`) — diunduh, tidak dirender *inline* di origin situs. Instalasi lama: jalankan ulang `php artisan filemanager:harden`.
 
+#### Syarat `AllowOverride` (Apache)
+
+`.htaccess` di folder unggahan memakai direktif `Options`, `FilesMatch`/`Require`, `RewriteRule`, `AddType`/`RemoveHandler`, `Header`, dan `php_flag`. Virtual host harus mengizinkannya, misalnya:
+
+```apache
+<Directory /var/www/opensid/desa/upload>
+    AllowOverride FileInfo AuthConfig Limit Options=ExecCGI,Indexes
+</Directory>
+```
+
+Bila `AllowOverride` **tidak** memuat `Options` (mis. hanya `AllowOverride FileInfo`), Apache menjawab **HTTP 500 untuk semua berkas** di folder tersebut, dan baris `Options` tidak bisa dibungkus `<IfModule>`. Pada server seperti itu matikan baris tersebut lalu tulis ulang `.htaccess`:
+
+```dotenv
+FILEMANAGER_HTACCESS_OPTIONS=false
+```
+
+```bash
+php artisan filemanager:harden
+```
+
+Setelah itu nonaktifkan CGI & indeks direktori di level vhost (`Options -ExecCGI -Indexes` di blok `<Directory>`).
+
 ### 3. Nginx
 Nginx tidak membaca `.htaccess`. Tambahkan pada blok `server` situs Anda, dan pastikan `location ~ \.php$` **hanya** meng-*cover* root aplikasi, bukan folder unggahan:
 
@@ -238,7 +264,29 @@ FILEMANAGER_ALLOWED_ORIGINS="https://cms.example.id,https://desa.example.id"
 
 Versi yang diketahui dicatat juga di `package.json` (hanya manifes, tidak ada proses build) agar Dependabot (ekosistem `npm`) memberi tahu bila ada rilis/CVE baru. Saat memperbarui, unduh berkas *minified* resmi (code.jquery.com / cdnjs) ke `resources/dist/js`, lalu samakan versinya di tabel ini dan di `package.json`.
 
-### 8. Batas penggunaan & pembersihan staging
+### 8. URL berkas & Host header
+
+Untuk disk lokal, URL berkas dibangun ulang dari **host request saat ini** (`url()`), agar mengikuti domain/port yang dipakai admin. Host tersebut berasal dari header `Host` kiriman klien: tanpa middleware `TrustHosts`, Host yang dimanipulasi bisa membuat URL yang disisipkan TinyMCE ke artikel mengarah ke domain lain. Pilih salah satu:
+
+- Aktifkan `TrustHosts` di aplikasi host (Laravel 11+: `->withMiddleware(fn ($m) => $m->trustHosts())` di `bootstrap/app.php`; Laravel 10: aktifkan `\App\Http\Middleware\TrustHosts::class` di `Kernel`), **atau**
+- Pakai `APP_URL` sebagai sumber skema/host/port URL berkas:
+
+```dotenv
+APP_URL=https://desa-anda.id
+FILEMANAGER_USE_APP_URL=true
+```
+
+### 9. Aset frontend sebagai symlink
+
+`vendor:publish --tag=filemanager-assets` **menyalin** aset. Bila aset justru di-*symlink* ke `vendor/opensid/laravel-filemanager/resources/dist` (mis. lewat `ln -s` atau perintah publikasi aplikasi host yang membuat tautan):
+
+- Apache harus mengizinkan `Options FollowSymLinks` (atau `SymLinksIfOwnerMatch` dengan pemilik berkas yang sama) pada folder aset — sekaligus berarti `AllowOverride`/vhost harus mengizinkan `Options` tersebut.
+- `open_basedir` PHP (bila diset) harus mencakup direktori `vendor/` maupun direktori aset, agar PHP dapat membaca target tautan.
+- Nginx: `disable_symlinks` harus `off` (bawaan) atau `if_not_owner` dengan pemilik yang sama.
+
+Bila salah satu syarat tidak terpenuhi, gunakan penyalinan biasa (`vendor:publish`).
+
+### 10. Batas penggunaan & pembersihan staging
 
 | Kunci config | Bawaan | Fungsi |
 |---|---|---|
@@ -255,10 +303,23 @@ Berkas staging unggahan *chunk* (`storage/app/filemanager-chunks`) diikat ke ses
 0 * * * * php /path/ke/aplikasi/artisan filemanager:prune-chunks
 ```
 
-### 9. Hak akses & konteks modul
+### 11. Hak akses & konteks modul
 
 - `permissions.access => null` (bawaan, demi kompatibilitas) berarti **semua user terautentikasi** — peran apa pun — bisa membuka dialog dan menelusuri/mengunduh seluruh isi disk. Disarankan `'access' => 'b'` agar membutuhkan hak baca pada modul yang di-*stamp* lewat `filemanager_authorize()`.
 - Konteks modul **bukan batas keamanan**: disimpan di satu kunci session (`filemanager.context`) yang ditimpa halaman terakhir yang memanggil `filemanager_authorize()` — dengan dua tab terbuka, dialog di tab A berjalan dengan konteks modul tab B. Semua modul juga berbagi satu disk/`base_folder`, jadi hak per modul hanya membatasi **aksi**, bukan berkas yang terlihat. Butuh isolasi sungguhan? Pakai disk/`base_folder` terpisah per peran.
+
+---
+
+## 🧾 Jejak Audit & Ketahanan Storage
+
+Setiap aksi yang mengubah berkas — unggah, hapus, ubah nama, tempel (*paste*), buat folder/berkas, duplikasi, crop, simpan teks — memicu event `OpenSID\LaravelFilemanager\Events\FilemanagerActionPerformed` (`action`, `paths`, `userId`, `ip`) dan menulis satu baris `Log::info('filemanager.<aksi>', ...)`. Aplikasi host dapat mendengarkan event tersebut untuk log aktivitasnya sendiri.
+
+```dotenv
+FILEMANAGER_AUDIT_LOG=true            # false = hanya event, tanpa Log::info
+FILEMANAGER_AUDIT_LOG_CHANNEL=daily   # kosong = channel log bawaan aplikasi
+```
+
+Pada disk yang dikonfigurasi `'throw' => true` (S3, SFTP, dll.), kegagalan storage tidak lagi menjadi HTTP 500: galat dilaporkan lewat `report()` (log aplikasi) dan pengguna menerima pesan generik `storage_error` dengan HTTP 200, sesuai kontrak frontend lama.
 
 ---
 

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
+use OpenSID\LaravelFilemanager\Services\AuditLogger;
 use OpenSID\LaravelFilemanager\Services\FileContentValidator;
 use OpenSID\LaravelFilemanager\Services\FilenameSanitizer;
 use OpenSID\LaravelFilemanager\Services\FilesystemManager;
@@ -61,16 +62,11 @@ class UploadController extends Controller
         try {
             $folder = trim(str_replace('\\', '/', (string) $request->input('fldr', '')), '/');
 
-            // Strip absolute disk root / media path prefix if mistakenly passed
-            $diskConfig = config('filesystems.disks.'.$this->config->disk(), []);
-            $diskRoot = trim(str_replace('\\', '/', (string) ($diskConfig['root'] ?? '')), '/');
-            $basePath = trim(str_replace('\\', '/', (string) base_path()), '/');
-            $relativeDiskRoot = str_starts_with($diskRoot, $basePath)
-                ? trim(substr($diskRoot, strlen($basePath)), '/')
-                : $diskRoot;
-
-            if ($relativeDiskRoot !== '' && str_starts_with($folder, $relativeDiskRoot)) {
-                $folder = trim(substr($folder, strlen($relativeDiskRoot)), '/');
+            // Strip the disk root / media path prefix if mistakenly passed. Matched on whole
+            // segments, so a folder like 'media-extra' under disk root '.../media' is kept.
+            $relativeDiskRoot = $this->config->relativeDiskRoot();
+            if ($relativeDiskRoot !== '') {
+                $folder = FilemanagerConfig::stripPathPrefix($folder, $relativeDiskRoot) ?? $folder;
             }
 
             PathGuard::assertSafe($folder);
@@ -108,7 +104,18 @@ class UploadController extends Controller
                 continue;
             }
 
-            $results[] = $this->handleUpload($request, $file, $folder);
+            try {
+                $results[] = $this->handleUpload($request, $file, $folder);
+            } catch (\Throwable $e) {
+                // Disks with 'throw' => true (S3/SFTP/...) raise instead of
+                // returning false; keep the blueimp contract (HTTP 200 +
+                // per-file "error") instead of a 500 the widget can't show.
+                report($e);
+                $results[] = [
+                    'name' => $this->names->sanitize($file->getClientOriginalName()),
+                    'error' => trans('filemanager::filemanager.storage_error'),
+                ];
+            }
         }
 
         return response()->json(['files' => $results]);
@@ -186,10 +193,11 @@ class UploadController extends Controller
             return ['name' => $originalName, 'size' => $end + 1];
         }
 
-        $result = $this->finalize($stagingPath, $originalName, $folder);
-        @unlink($stagingPath);
-
-        return $result;
+        try {
+            return $this->finalize($stagingPath, $originalName, $folder);
+        } finally {
+            @unlink($stagingPath);
+        }
     }
 
     protected function finalize(string $localPath, string $originalName, string $folder): array
@@ -217,10 +225,17 @@ class UploadController extends Controller
         $path = $this->uniquePath($disk, trim($folder.'/'.$originalName, '/'));
 
         $stream = fopen($localPath, 'r');
-        $disk->put($path, $stream);
+        $stored = $disk->put($path, $stream);
         if (is_resource($stream)) {
             fclose($stream);
         }
+
+        // 'throw' => false disks report failure by returning false
+        if ($stored === false) {
+            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.storage_error')];
+        }
+
+        app(AuditLogger::class)->record('upload', [$path]);
 
         $entry = [
             'name' => basename($path),
