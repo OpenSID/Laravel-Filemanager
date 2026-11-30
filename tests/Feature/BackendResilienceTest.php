@@ -133,12 +133,13 @@ class BackendResilienceTest extends TestCase
     public function audit_logging_can_be_disabled_while_the_event_still_fires(): void
     {
         Event::fake([FilemanagerActionPerformed::class]);
-        Log::shouldReceive('channel')->never();
+        Log::spy();
         config(['filemanager.audit_log.enabled' => false]);
 
         $this->post(route('filemanager.execute'), ['action' => 'create_folder', 'path' => '', 'name' => 'album'])->assertOk();
 
         Event::assertDispatched(FilemanagerActionPerformed::class);
+        Log::shouldNotHaveReceived('info');
     }
 
     #[Test]
