@@ -32,6 +32,7 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - `include.js`: pembersih nama klien membuang semua kutip/garis miring dan duplikat berkas tidak lagi merangkai HTML dari nama berkas (DOM XSS) (#10).
 - Perbarui jQuery 3.1.1 → 3.7.1 dan jQuery UI 1.12.1 → 1.13.3; versi aset dicatat di README/`package.json` dan dipantau Dependabot npm (#10).
 - Hapus aset tak terpakai: `jquery.fileupload-angular.js`, `jquery.fileupload-jquery-ui.js`, `vendor/jquery.ui.widget.js`, `*-noscript.css`, `*.map` (#10).
+
 ### Diperbaiki
 
 - `ThumbnailGenerator` tidak lagi meninggalkan 2 berkas `rfmIn*`/`rfmOut*` di direktori temp setiap pembuatan thumbnail (#14).
@@ -41,6 +42,19 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - Unggah ke folder yang belum ada ditolak agar folder tidak dibuat tanpa `.htaccess`/`index.html` (#14).
 - Unduh dengan nama folder menghasilkan 404, bukan galat 500 (`fileExists()` menggantikan `exists()`) (#14).
 - Salin/tempel folder kini menyalin isinya secara rekursif (termasuk thumbnail) alih-alih gagal dengan "wrong action" (#14).
+- `composer.json` kini mendeklarasikan dependensi yang dipakai langsung (`illuminate/support|http|routing|filesystem|console`, `league/flysystem`, `league/mime-type-detection`, `ext-mbstring`, `ext-fileinfo`), `ext-gd`/`ext-imagick`/`ext-intl` di `suggest`, dan `minimum-stability: dev` dihapus (#15).
+- URL `/filemanager/...` hard-code di `include.js` dan aksi `crop_image` di `dialog.blade.php` diganti `window.FILEMANAGER_ROUTES` dari `route()`, sehingga `route_prefix` kustom dan instalasi sub-folder berfungsi (#15).
+- Tombol "Berkas Baru" (saat `text_editing_enabled` aktif) menampilkan "no action passed": aksi `ajax?action=new_file_form` dipulihkan (#15).
+
+### Ditambahkan
+
+- Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
+- Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
+
+### Dihapus
+
+- Kunci config mati `default_language` dan `languages`; bahasa dialog mengikuti *locale* aplikasi host (#15).
+
 
 ## [1.1.0] - 2026-10-23
 
