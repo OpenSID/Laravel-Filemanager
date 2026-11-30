@@ -315,6 +315,13 @@ Berkas staging unggahan *chunk* (`storage/app/filemanager-chunks`) diikat ke ses
 - `permissions.access => null` (bawaan, demi kompatibilitas) berarti **semua user terautentikasi** — peran apa pun — bisa membuka dialog dan menelusuri/mengunduh seluruh isi disk. Disarankan `'access' => 'b'` agar membutuhkan hak baca pada modul yang di-*stamp* lewat `filemanager_authorize()`.
 - Konteks modul **bukan batas keamanan**: disimpan di satu kunci session (`filemanager.context`) yang ditimpa halaman terakhir yang memanggil `filemanager_authorize()` — dengan dua tab terbuka, dialog di tab A berjalan dengan konteks modul tab B. Semua modul juga berbagi satu disk/`base_folder`, jadi hak per modul hanya membatasi **aksi**, bukan berkas yang terlihat. Butuh isolasi sungguhan? Pakai disk/`base_folder` terpisah per peran.
 
+### 12. PHP `short_open_tag` & pemisahan eksekusi
+
+`FileContentValidator` menolak berkas yang memuat penanda PHP mana pun (`<?php`, `<?=`, `<? `, maupun bentuk tanpa spasi seperti `<?system(...)`), kecuali instruksi XML sah (`<?xml`, `<?xpacket`). Validasi isi tetap hanya **satu lapis**; lapisan berikutnya ada di server:
+
+- Matikan `short_open_tag` di `php.ini` (`short_open_tag = Off`). Tanpa `php.ini`, nilai bawaan PHP adalah `On`, sehingga `<?...` tanpa kata `php` ikut dieksekusi bila berkas unggahan sampai ke interpreter PHP.
+- Pastikan folder unggahan **tidak pernah** diteruskan ke PHP-FPM/handler PHP (aturan Nginx/OpenLiteSpeed di atas, atau sajikan unggahan dari host/subdomain statis tanpa PHP).
+
 ---
 
 ## 🧾 Jejak Audit & Ketahanan Storage

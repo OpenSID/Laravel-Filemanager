@@ -79,6 +79,7 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - `UploadController::uniquePath()` membaca isi folder sekali alih-alih memanggil `exists()` per kandidat nama (#12).
 - Unggahan paralel bernama sama tidak lagi saling menimpa: pemilihan nama + penulisan dikunci per path dengan `Cache::lock` (#12).
 
+
 ## [1.1.0] - 2026-10-23
 
 ### Ditambahkan
