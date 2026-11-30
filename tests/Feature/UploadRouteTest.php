@@ -150,7 +150,6 @@ class UploadRouteTest extends TestCase
         Storage::disk('filemanager')->makeDirectory('media-extra');
         Storage::disk('filemanager')->makeDirectory('sub');
 
-
         $this->post(route('filemanager.upload'), [
             'fldr' => 'media-extra',
             'files' => [UploadedFile::fake()->image('a.jpg')],
