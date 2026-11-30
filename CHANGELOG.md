@@ -40,10 +40,7 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 - Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
 - Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
-- Config `htaccess_options` (`FILEMANAGER_HTACCESS_OPTIONS`) untuk melewati baris `Options -ExecCGI -Indexes` di `.htaccess` pada server tanpa `AllowOverride Options` (#11).
-- Jejak audit: event `FilemanagerActionPerformed` + `Log::info` (user, aksi, path, IP) untuk unggah, hapus, ubah nama, tempel, buat, duplikasi, crop, simpan; config `audit_log` (#11).
-- Config `use_app_url` (`FILEMANAGER_USE_APP_URL`) agar URL berkas memakai host `app.url`, bukan header `Host` request (#11).
-- README: syarat `AllowOverride`, `TrustHosts`/`APP_URL`, serta `FollowSymLinks`/`open_basedir` untuk aset symlink (#11).
+
 
 ### Dihapus
 
@@ -54,6 +51,9 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 - Opsi `thumbnail_queue` (`FILEMANAGER_THUMBNAIL_QUEUE`) dan job `GenerateThumbnail` untuk membuat thumbnail upload lewat queue, bukan di dalam request upload (#9).
 - README: bagian performa — queue thumbnail, disk remote, perilaku session saat upload paralel, folder berisi ribuan berkas (#9).
+- `filemanager_asset()` menambahkan `?v=<versi paket>` (konfigurasi baru `asset_version`) agar aset bisa di-cache lama dan tetap ter-refresh saat paket diperbarui (#12).
+- Test `AjaxController` (copy/cut, clipboard, `get_file`) (#12).
+- CI: langkah `composer audit`, PHPStan naik ke level 6, dan dipicu juga pada push ke branch `bug-fix/**`/`fitur/**` (#12).
 
 ### Diubah
 
@@ -65,13 +65,6 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - `ThumbnailGenerator` memakai `readStream`/`writeStream`; berkas temp dasar `tempnam()` kini ikut dihapus (#9).
 - Append chunk upload memakai `stream_copy_to_stream` (#9).
 - `FilemanagerConfig` memoisasi `baseFolder()` dan daftar ekstensi per instance (#9).
-
-
-### Ditambahkan
-
-- `filemanager_asset()` menambahkan `?v=<versi paket>` (konfigurasi baru `asset_version`) agar aset bisa di-cache lama dan tetap ter-refresh saat paket diperbarui (#12).
-- Test `AjaxController` (copy/cut, clipboard, `get_file`) (#12).
-- CI: langkah `composer audit`, PHPStan naik ke level 6, dan dipicu juga pada push ke branch `bug-fix/**`/`fitur/**` (#12).
 
 ### Diperbaiki
 
