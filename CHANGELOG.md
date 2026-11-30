@@ -7,6 +7,18 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Diperbaiki
+
+- Unggahan berkas > 2 MB gagal (HTTP 413) di hosting dengan `post_max_size`/
+  `upload_max_filesize` 2M: ukuran potongan uploader tetap 2 MiB, sehingga satu
+  request (potongan + overhead multipart) melebihi batas PHP. Ukuran potongan
+  kini dihitung dari batas PHP yang berlaku (`FilemanagerConfig::maxChunkSizeBytes()`,
+  dikurangi cadangan 128 KiB, antara 256 KiB dan 2 MiB). Panel unggah juga
+  meneruskan `max_upload_size` ke uploader agar berkas terlalu besar ditolak
+  sebelum dikirim, menampilkan "Ukuran maksimal per berkas", dan memberi pesan
+  jelas untuk HTTP 413/respons kosong (`OpenSID/Laravel-Filemanager` #29,
+  `OpenSID/OpenSID` #12193).
+
 ### Keamanan
 
 - `DownloadController`: `path` kosong kini diarahkan ke `base_folder` (bukan root disk) dan `fullPath` dicek ulang terhadap `base_folder` (#7).
@@ -20,14 +32,10 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - `include.js`: pembersih nama klien membuang semua kutip/garis miring dan duplikat berkas tidak lagi merangkai HTML dari nama berkas (DOM XSS) (#10).
 - Perbarui jQuery 3.1.1 → 3.7.1 dan jQuery UI 1.12.1 → 1.13.3; versi aset dicatat di README/`package.json` dan dipantau Dependabot npm (#10).
 - Hapus aset tak terpakai: `jquery.fileupload-angular.js`, `jquery.fileupload-jquery-ui.js`, `vendor/jquery.ui.widget.js`, `*-noscript.css`, `*.map` (#10).
+
 ### Diperbaiki
 
-- `FilenameSanitizer`: nama berkas tidak lagi disimpan dengan entitas HTML (`&amp;`, `&#039;`, `&lt;`); karakter `& < > " ' ; #` dibuang dan tag lengkap dihapus (#13).
-- `FilenameSanitizer`: pemotongan nama panjang memakai `mb_strcut()` sehingga tidak merusak UTF-8 (respons upload tidak lagi gagal "Malformed UTF-8") (#13).
-- `FilenameSanitizer`: karakter format Unicode tak terlihat (`\p{Cf}`, mis. U+202E, U+200B) dibuang; ZWNJ/ZWJ dipertahankan (#13).
-- `FilemanagerConfig::baseFolder()` dan `UploadController::store`: pembuangan prefiks root disk dicocokkan per segmen path (`media-extra` tidak lagi menjadi `-extra`) lewat helper `stripPathPrefix()` (#13).
-- `PathGuard`: folder berakhiran satu titik (`a./b`, `v1./x`) tidak lagi ditolak (#13).
-- Dokumentasi `base_folder` di config/README: relatif terhadap root disk, dengan kompatibilitas path relatif `base_path()` (#13).
+
 
 ## [1.1.0] - 2026-10-23
 
