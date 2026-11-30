@@ -4,6 +4,16 @@ namespace OpenSID\LaravelFilemanager\Support;
 
 class FilemanagerConfig
 {
+    /**
+     * Whitelist for the user-controlled list state stored in the session.
+     * Anything else (including array input like sort_by[]=x, which used to
+     * reach DialogController::sortEntries(string) and fatal with a 500)
+     * collapses to the default.
+     */
+    public const SORT_FIELDS = ['name', 'date', 'size', 'extension'];
+
+    public const VIEW_TYPES = [0, 1, 2];
+
     /** Ukuran potongan bawaan blueimp (2 MiB). */
     public const DEFAULT_CHUNK_SIZE = 2097152;
 
@@ -12,6 +22,17 @@ class FilemanagerConfig
 
     /** Ruang untuk header multipart dan field form per request (128 KiB). */
     public const CHUNK_OVERHEAD_RESERVE = 131072;
+
+    /**
+     * Per-instance memo for values derived from config() that are asked for
+     * many times per request (list(), every PathGuard check, every upload).
+     * The class is resolved fresh from the container (not a singleton), so
+     * a runtime config()->set() is still picked up by the next instance.
+     */
+    protected ?string $baseFolderMemo = null;
+
+    /** @var array<string, array<int, string>> */
+    protected array $extensionsMemo = [];
 
     public function disk(): string
     {
@@ -25,33 +46,81 @@ class FilemanagerConfig
 
     public function baseFolder(): string
     {
+        return $this->baseFolderMemo ??= $this->resolveBaseFolder();
+    }
+
+    protected function resolveBaseFolder(): string
+    {
         $baseFolder = trim(str_replace('\\', '/', (string) config('filemanager.base_folder', '')), '/');
         if ($baseFolder === '') {
             return '';
         }
 
         try {
-            $diskConfig = config('filesystems.disks.'.$this->disk(), []);
-            $diskRoot = trim(str_replace('\\', '/', (string) ($diskConfig['root'] ?? '')), '/');
+            $diskRoot = $this->diskRoot();
 
             // If the disk root already points to or ends with base_folder, relative baseFolder is disk root ('')
             if ($diskRoot !== '' && ($diskRoot === $baseFolder || str_ends_with($diskRoot, '/'.$baseFolder))) {
                 return '';
             }
 
-            // If base_folder starts with part of diskRoot (e.g. diskRoot='desa/upload', base_folder='desa/upload/media')
-            $basePath = trim(str_replace('\\', '/', (string) base_path()), '/');
-            $relativeDiskRoot = str_starts_with($diskRoot, $basePath)
-                ? trim(substr($diskRoot, strlen($basePath)), '/')
-                : $diskRoot;
-
-            if ($relativeDiskRoot !== '' && str_starts_with($baseFolder, $relativeDiskRoot)) {
-                return trim(substr($baseFolder, strlen($relativeDiskRoot)), '/');
+            // If base_folder was written relative to base_path() and starts with the disk root
+            // (e.g. disk root base_path('desa/upload'), base_folder='desa/upload/media' => 'media').
+            // Matched on whole segments: disk root '.../media' must not eat 'media-extra/x'.
+            $relativeDiskRoot = $this->relativeDiskRoot();
+            if ($relativeDiskRoot !== '') {
+                $stripped = self::stripPathPrefix($baseFolder, $relativeDiskRoot);
+                if ($stripped !== null) {
+                    return $stripped;
+                }
             }
         } catch (\Throwable) {
         }
 
         return $baseFolder;
+    }
+
+    /**
+     * Disk root relative to base_path() (or the full root when the disk lives
+     * outside the project), '/'-separated without surrounding slashes. Lets a
+     * path written relative to the project be mapped onto the disk.
+     */
+    public function relativeDiskRoot(): string
+    {
+        $diskRoot = $this->diskRoot();
+        $basePath = trim(str_replace('\\', '/', (string) base_path()), '/');
+
+        return self::stripPathPrefix($diskRoot, $basePath) ?? $diskRoot;
+    }
+
+    /**
+     * Remainder of $path below $prefix, or null when $path is neither $prefix
+     * itself nor inside it. Matches on whole segments only, so prefix 'desa'
+     * does not match 'desa2' and 'media' does not match 'media-extra/x'.
+     */
+    public static function stripPathPrefix(string $path, string $prefix): ?string
+    {
+        $path = trim($path, '/');
+        $prefix = trim($prefix, '/');
+
+        if ($prefix === '') {
+            return $path;
+        }
+
+        if ($path === $prefix) {
+            return '';
+        }
+
+        return str_starts_with($path, $prefix.'/')
+            ? substr($path, strlen($prefix) + 1)
+            : null;
+    }
+
+    protected function diskRoot(): string
+    {
+        $diskConfig = config('filesystems.disks.'.$this->disk(), []);
+
+        return trim(str_replace('\\', '/', (string) ($diskConfig['root'] ?? '')), '/');
     }
 
     /**
@@ -78,16 +147,22 @@ class FilemanagerConfig
         return array_values(array_unique($origins));
     }
 
+    /**
+     * @return array<int, string>
+     */
     public function allowedExtensions(): array
     {
-        return array_merge(...array_values(config('filemanager.extensions', [])));
+        return $this->extensionsMemo['all'] ??= array_merge(...array_values(config('filemanager.extensions', [])));
     }
 
+    /**
+     * @return array<int, string>
+     */
     public function allowedExtensionsForType(?int $type = null): array
     {
         return match ($type) {
-            1 => config('filemanager.extensions.image', []),
-            3 => config('filemanager.extensions.video', []),
+            1 => $this->extensionsMemo['image'] ??= config('filemanager.extensions.image', []),
+            3 => $this->extensionsMemo['video'] ??= config('filemanager.extensions.video', []),
             default => $this->allowedExtensions(),
         };
     }
@@ -253,7 +328,76 @@ class FilemanagerConfig
     {
         $mb = config('filemanager.max_total_size', false);
 
-        return $mb === false ? false : ((int) $mb * 1024 * 1024);
+        return ($mb === false || $mb === null) ? false : ((int) $mb * 1024 * 1024);
+    }
+
+    /**
+     * Upper bound on width × height for any raster image the package will
+     * decode (thumbnail, crop, upload validation). GD allocates ~4-5 bytes
+     * per pixel, so a tiny highly-compressed PNG declaring 30000×30000
+     * pixels would need ~4 GB — a fatal "Allowed memory size exhausted"
+     * that no try/catch can intercept. 0/false disables the check.
+     */
+    public function maxImagePixels(): int
+    {
+        return (int) config('filemanager.max_image_pixels', 25_000_000);
+    }
+
+    /**
+     * maxImagePixels() as a human "25" / "12.5" megapixel label for
+     * error messages.
+     */
+    public function maxImageMegapixelsLabel(): string
+    {
+        return rtrim(rtrim(number_format($this->maxImagePixels() / 1_000_000, 1, '.', ''), '0'), '.');
+    }
+
+    /**
+     * Maximum number of entries accepted by a single bulk action
+     * (delete_files' paths[]).
+     */
+    public function maxBatchPaths(): int
+    {
+        return max(1, (int) config('filemanager.max_batch_paths', 200));
+    }
+
+    /**
+     * Abandoned chunk-upload staging files older than this are removed by
+     * `filemanager:prune-chunks`.
+     */
+    public function chunkTtlMinutes(): int
+    {
+        return max(1, (int) config('filemanager.chunk_ttl_minutes', 60));
+    }
+
+    /**
+     * Local directory where chunked uploads are reassembled before they
+     * are validated and handed to the configured disk.
+     */
+    public function chunkStagingDirectory(): string
+    {
+        return storage_path('app/filemanager-chunks');
+    }
+
+    public function sanitizeSortBy(mixed $value): string
+    {
+        return is_string($value) && in_array($value, self::SORT_FIELDS, true) ? $value : 'name';
+    }
+
+    public function sanitizeViewType(mixed $value, int $default = 0): int
+    {
+        $default = in_array($default, self::VIEW_TYPES, true) ? $default : 0;
+
+        if (! is_scalar($value) || ! is_numeric($value)) {
+            return $default;
+        }
+
+        return in_array((int) $value, self::VIEW_TYPES, true) ? (int) $value : $default;
+    }
+
+    public function sanitizeFilter(mixed $value): string
+    {
+        return is_scalar($value) ? mb_substr((string) $value, 0, 100) : '';
     }
 
     /**

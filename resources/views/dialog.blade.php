@@ -23,6 +23,13 @@
         var image_editor = false; {{-- TUI image editor dropped from this package; keep the guard include.js checks --}}
         {{-- targetOrigin postMessage mode crossdomain: origin induk yang ada di allow-list, selain itu origin sendiri (tidak pernah "*") --}}
         var rfm_target_origin = @json($targetOrigin) || window.location.origin;
+        {{-- include.js is a static asset and can't resolve route names itself — hand it the real URLs so a custom route_prefix or a sub-folder install keeps working --}}
+        {{-- json_encode instead of @json: Blade's @json splits its argument on commas, so a multi-entry array literal breaks it. JSON_HEX_TAG keeps "</script>" out. --}}
+        var FILEMANAGER_ROUTES = {!! json_encode([
+            'ajax' => route('filemanager.ajax'),
+            'execute' => route('filemanager.execute'),
+            'upload' => route('filemanager.upload'),
+        ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};
     </script>
 
     <script src="{{ filemanager_asset('js/include.js') }}"></script>
@@ -1092,6 +1099,28 @@
         </div>
     </div>
 
+    {{--
+        Satu form unduh untuk seluruh grid (dulu satu <form> + @csrf per
+        berkas, sehingga ribuan berkas = ribuan form & token). Tiap berkas
+        hanya membawa <div class="download-form"> + .name_download;
+        include.js (termasuk salinan hasil "duplicate") memanggil .submit()
+        pada div itu, lalu handler di bawah mengisi nama dan mengirim form ini.
+    --}}
+    <form id="download-form-shared" action="{{ route('filemanager.download') }}" method="post" style="display:none;">
+        @csrf
+        <input type="hidden" name="path" value="{{ $subdir }}">
+        <input type="hidden" name="name" value="">
+    </form>
+    <script>
+        $(document).on('submit', 'div.download-form', function () {
+            var $form = $('#download-form-shared');
+            $form.find('input[name="name"]').val($(this).find('.name_download').val() || '');
+            $form.get(0).submit();
+
+            return false;
+        });
+    </script>
+
     <div id="loading_container" style="display:none;">
         <div id="loading" style="background-color:#000; position:fixed; width:100%; height:100%; top:0px; left:0px;z-index:100000"></div>
         <img id="loading_animation" src="{{ filemanager_asset('img/storing_animation.gif') }}" alt="loading" style="z-index:10001; margin-left:-32px; margin-top:-32px; position:fixed; left:50%; top:50%">
@@ -1308,7 +1337,7 @@
 
                 $.ajax({
                     type: 'POST',
-                    url: '/filemanager/execute?action=crop_image',
+                    url: FILEMANAGER_ROUTES.execute + '?action=crop_image',
                     data: {
                         path: currentFilePath,
                         image_data: dataUrl,

@@ -35,13 +35,49 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
-- `ThumbnailGenerator` tidak lagi meninggalkan 2 berkas `rfmIn*`/`rfmOut*` di direktori temp setiap pembuatan thumbnail (#14).
-- Kunci terjemahan `Upload_error` dan `Refresh` ditambahkan, `Upload_message` disinkronkan ke `en_EN`; test baru menjaga kunci yang dipakai kode selalu ada di kedua bahasa (#14).
-- `humanFileSize()` baru naik satuan pada 1024 (512 B tidak lagi tampil "1 KB") dan menampilkan hingga 2 desimal (#14).
-- Unggahan yang ditolak PHP (`UPLOAD_ERR_*`) kini dilaporkan dengan pesan galat, bukan dibuang diam-diam (#14).
-- Unggah ke folder yang belum ada ditolak agar folder tidak dibuat tanpa `.htaccess`/`index.html` (#14).
-- Unduh dengan nama folder menghasilkan 404, bukan galat 500 (`fileExists()` menggantikan `exists()`) (#14).
-- Salin/tempel folder kini menyalin isinya secara rekursif (termasuk thumbnail) alih-alih gagal dengan "wrong action" (#14).
+
+### Ditambahkan
+
+- Kunci config `default_view` (tampilan awal dialog) yang sudah dibaca `DialogController` (#15).
+- Test penjaga sinkronisasi `config('filemanager.*')` di kode dengan `config/filemanager.php` (#15).
+- Config `htaccess_options` (`FILEMANAGER_HTACCESS_OPTIONS`) untuk melewati baris `Options -ExecCGI -Indexes` di `.htaccess` pada server tanpa `AllowOverride Options` (#11).
+- Jejak audit: event `FilemanagerActionPerformed` + `Log::info` (user, aksi, path, IP) untuk unggah, hapus, ubah nama, tempel, buat, duplikasi, crop, simpan; config `audit_log` (#11).
+- Config `use_app_url` (`FILEMANAGER_USE_APP_URL`) agar URL berkas memakai host `app.url`, bukan header `Host` request (#11).
+- README: syarat `AllowOverride`, `TrustHosts`/`APP_URL`, serta `FollowSymLinks`/`open_basedir` untuk aset symlink (#11).
+
+### Dihapus
+
+- Kunci config mati `default_language` dan `languages`; bahasa dialog mengikuti *locale* aplikasi host (#15).
+
+
+### Ditambahkan
+
+- Opsi `thumbnail_queue` (`FILEMANAGER_THUMBNAIL_QUEUE`) dan job `GenerateThumbnail` untuk membuat thumbnail upload lewat queue, bukan di dalam request upload (#9).
+- README: bagian performa — queue thumbnail, disk remote, perilaku session saat upload paralel, folder berisi ribuan berkas (#9).
+
+### Diubah
+
+- Grid memeriksa thumbnail dengan satu listing folder thumbs (`FilesystemManager::thumbnailIndex()`), bukan `exists()` per gambar (#9).
+- `deleteFile/deleteDirectory/move/copy` tidak lagi memanggil `exists()` di disk thumbs sebelum operasi (#9).
+- `protectDirectory`/`filemanager:harden` hanya menulis `.htaccess`/`index.html` bila isinya berbeda (#9).
+- `directoryStats` memakai satu `listContents` rekursif, bukan `size()` per berkas (#9).
+- `FileContentValidator` memindai berkas per blok 1 MiB dengan overlap, bukan `file_get_contents` seluruh berkas (#9).
+- `ThumbnailGenerator` memakai `readStream`/`writeStream`; berkas temp dasar `tempnam()` kini ikut dihapus (#9).
+- Append chunk upload memakai `stream_copy_to_stream` (#9).
+- `FilemanagerConfig` memoisasi `baseFolder()` dan daftar ekstensi per instance (#9).
+
+
+### Ditambahkan
+
+- `filemanager_asset()` menambahkan `?v=<versi paket>` (konfigurasi baru `asset_version`) agar aset bisa di-cache lama dan tetap ter-refresh saat paket diperbarui (#12).
+- Test `AjaxController` (copy/cut, clipboard, `get_file`) (#12).
+- CI: langkah `composer audit`, PHPStan naik ke level 6, dan dipicu juga pada push ke branch `bug-fix/**`/`fitur/**` (#12).
+
+### Diperbaiki
+
+- Grid tidak lagi membuat satu `<form>` + token CSRF per berkas; unduhan memakai satu form bersama (#12).
+- `UploadController::uniquePath()` membaca isi folder sekali alih-alih memanggil `exists()` per kandidat nama (#12).
+- Unggahan paralel bernama sama tidak lagi saling menimpa: pemilihan nama + penulisan dikunci per path dengan `Cache::lock` (#12).
 
 
 ## [1.1.0] - 2026-10-23

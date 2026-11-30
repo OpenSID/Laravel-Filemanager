@@ -139,6 +139,9 @@ return [
     'view type number missing' => 'View type number missing',
     'Not enough Memory' => 'Not enough Memory',
     'max_size_reached' => 'The uploaded file exceeds the maximum allowed size of :size MB.',
+    'max_total_size_reached' => 'The file manager storage is full (total limit :size MB).',
+    'image_too_large' => 'Image dimensions are too large (maximum :pixels megapixels).',
+    'too_many_paths' => 'Too many files selected (maximum :max per action).',
     'Upload_max_size_info' => 'Maximum size per file: :size MB.',
     'upload_rejected_by_server' => 'The server rejected the request size. Ask your hosting provider to raise post_max_size, upload_max_filesize or client_max_body_size.',
     'B' => 'B',
@@ -147,4 +150,5 @@ return [
     'GB' => 'GB',
     'TB' => 'TB',
     'total size' => 'Total size',
+    'storage_error' => 'Storage operation failed. Please try again or contact the administrator.',
 ];
