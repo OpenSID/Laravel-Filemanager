@@ -61,7 +61,11 @@ return [
     |--------------------------------------------------------------------------
     | Base Folder
     |--------------------------------------------------------------------------
-    | Folder dasar di dalam disk tempat file akan dikelola.
+    | Folder dasar di dalam disk tempat file akan dikelola, relatif terhadap
+    | root disk. Demi kompatibilitas, path relatif base_path() juga diterima
+    | bila diawali root disk (root base_path('desa/upload') + 'desa/upload/media'
+    | => 'media'); nilai yang sudah menjadi akhiran root disk berarti seluruh
+    | disk. Prefiks dicocokkan per segmen path utuh ('desa' ≠ 'desa2').
     */
     'base_folder' => env('FILEMANAGER_BASE_FOLDER', 'desa/upload'),
 
@@ -72,6 +76,11 @@ return [
     */
     'route_prefix' => 'filemanager',
     'middleware' => ['web', 'auth'],
+
+    /*
+    | Tampilan awal dialog: 0 = kotak/thumbnail, 1 = daftar, 2 = kolom.
+    */
+    'default_view' => 0,
 ];
 ```
 
@@ -84,6 +93,22 @@ return [
 > Jangan pernah memakai disk yang root-nya `base_path()` dengan `base_folder` kosong: berkas seperti `.env`, `vendor/`, dan `storage/` ikut terjangkau. Paket akan menulis peringatan ke log (maksimal sekali sehari) bila mendeteksi konfigurasi tersebut.
 >
 > Unduhan serta salin/potong/tempel hanya mengizinkan ekstensi di `extensions` (ditambah `editable_text_extensions` saat `text_editing_enabled` aktif); berkas pelindung seperti `.htaccess` dan `index.html` tidak dapat diunduh, disalin, maupun dipindahkan.
+
+Catatan:
+
+- `route_prefix` boleh diubah dan aplikasi boleh berjalan di sub-folder: URL
+  AJAX/execute/upload dikirim ke JavaScript dialog lewat
+  `window.FILEMANAGER_ROUTES` (hasil `route()`), bukan ditulis tetap di
+  `include.js`.
+- Bahasa dialog mengikuti *locale* aplikasi host (`config('app.locale')` /
+  `app()->setLocale()`); tidak ada pengaturan bahasa di config paket.
+
+### ⚡ Performa (disk remote, upload, session)
+
+- **Thumbnail lewat queue** — secara bawaan thumbnail dibuat sinkron di dalam request upload. Set `FILEMANAGER_THUMBNAIL_QUEUE=true` (antrean bawaan) atau isi nama antrean (mis. `thumbnails`) agar thumbnail dibuat oleh worker (`php artisan queue:work`). Selama worker belum memproses, grid menampilkan ikon tipe berkas.
+- **Disk remote (S3/FTP/SFTP)** — grid memeriksa thumbnail dengan satu listing folder thumbs (bukan `exists()` per gambar), operasi hapus/pindah/salin tidak lagi memeriksa thumbnail lebih dulu, dan `filemanager:harden` hanya menulis `.htaccess`/`index.html` bila isinya berbeda.
+- **Session & upload paralel** — session Laravel tidak mengunci (*lock*) kecuali rute memakai `->block()`, dan rute paket ini tidak memakainya; upload paralel/berpotongan (*chunk*) tidak saling menunggu. Namun dengan driver `file` setiap request menulis ulang berkas session di akhir request, sehingga request paralel saling menimpa (yang terakhir menang). Untuk banyak pengguna/server gunakan driver `redis` atau `database` (`SESSION_DRIVER`). Bila aplikasi host juga memakai session PHP native (`session_start()`, mis. lewat jembatan aplikasi lama), session tersebut **mengunci** berkasnya — panggil `session_write_close()` sebelum request mencapai rute filemanager agar upload paralel tidak diserialkan.
+- **Folder berisi ribuan berkas** — seluruh entri folder dirender dalam satu halaman (pengurutan, filter, dan pilih-banyak di sisi klien bergantung pada daftar lengkap). Pecah berkas ke subfolder bila jumlahnya sangat besar.
 
 ---
 
@@ -159,6 +184,29 @@ Konfigurasi `.htaccess` otomatis aktif dengan aturan:
 - `Options -ExecCGI -Indexes`
 - `php_flag engine off` (mod_php 5/7/8)
 - `X-Content-Type-Options: nosniff` untuk semua berkas; `Content-Disposition: attachment` + `Content-Security-Policy` untuk `.svg`/`.xml`/`.html`
+- `Content-Disposition: attachment` untuk dokumen PDF/Office (`pdf`, `doc(x)`, `xls(x)`, `ppt(x)`, `odt`, `ods`, `odp`, `rtf`) — diunduh, tidak dirender *inline* di origin situs. Instalasi lama: jalankan ulang `php artisan filemanager:harden`.
+
+#### Syarat `AllowOverride` (Apache)
+
+`.htaccess` di folder unggahan memakai direktif `Options`, `FilesMatch`/`Require`, `RewriteRule`, `AddType`/`RemoveHandler`, `Header`, dan `php_flag`. Virtual host harus mengizinkannya, misalnya:
+
+```apache
+<Directory /var/www/opensid/desa/upload>
+    AllowOverride FileInfo AuthConfig Limit Options=ExecCGI,Indexes
+</Directory>
+```
+
+Bila `AllowOverride` **tidak** memuat `Options` (mis. hanya `AllowOverride FileInfo`), Apache menjawab **HTTP 500 untuk semua berkas** di folder tersebut, dan baris `Options` tidak bisa dibungkus `<IfModule>`. Pada server seperti itu matikan baris tersebut lalu tulis ulang `.htaccess`:
+
+```dotenv
+FILEMANAGER_HTACCESS_OPTIONS=false
+```
+
+```bash
+php artisan filemanager:harden
+```
+
+Setelah itu nonaktifkan CGI & indeks direktori di level vhost (`Options -ExecCGI -Indexes` di blok `<Directory>`).
 
 ### 3. Nginx
 Nginx tidak membaca `.htaccess`. Tambahkan pada blok `server` situs Anda, dan pastikan `location ~ \.php$` **hanya** meng-*cover* root aplikasi, bukan folder unggahan:
@@ -178,6 +226,12 @@ location ~* ^/(desa/upload|assets|storage)/ {
         add_header X-Content-Type-Options "nosniff" always;
         add_header Content-Disposition "attachment" always;
         add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox" always;
+    }
+
+    # PDF/Office: paksa unduh, jangan dirender inline di origin situs
+    location ~* \.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf)$ {
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Disposition "attachment" always;
     }
 }
 ```
@@ -216,6 +270,63 @@ FILEMANAGER_ALLOWED_ORIGINS="https://cms.example.id,https://desa.example.id"
 | `tmpl.min.js`, `load-image.all.min.js`, `canvas-to-blob.min.js`, `jquery.fileupload*.js`, `jquery.iframe-transport.js` | blueimp (bawaan Responsive Filemanager) | tidak tercantum di berkas |
 
 Versi yang diketahui dicatat juga di `package.json` (hanya manifes, tidak ada proses build) agar Dependabot (ekosistem `npm`) memberi tahu bila ada rilis/CVE baru. Saat memperbarui, unduh berkas *minified* resmi (code.jquery.com / cdnjs) ke `resources/dist/js`, lalu samakan versinya di tabel ini dan di `package.json`.
+
+### 8. URL berkas & Host header
+
+Untuk disk lokal, URL berkas dibangun ulang dari **host request saat ini** (`url()`), agar mengikuti domain/port yang dipakai admin. Host tersebut berasal dari header `Host` kiriman klien: tanpa middleware `TrustHosts`, Host yang dimanipulasi bisa membuat URL yang disisipkan TinyMCE ke artikel mengarah ke domain lain. Pilih salah satu:
+
+- Aktifkan `TrustHosts` di aplikasi host (Laravel 11+: `->withMiddleware(fn ($m) => $m->trustHosts())` di `bootstrap/app.php`; Laravel 10: aktifkan `\App\Http\Middleware\TrustHosts::class` di `Kernel`), **atau**
+- Pakai `APP_URL` sebagai sumber skema/host/port URL berkas:
+
+```dotenv
+APP_URL=https://desa-anda.id
+FILEMANAGER_USE_APP_URL=true
+```
+
+### 9. Aset frontend sebagai symlink
+
+`vendor:publish --tag=filemanager-assets` **menyalin** aset. Bila aset justru di-*symlink* ke `vendor/opensid/laravel-filemanager/resources/dist` (mis. lewat `ln -s` atau perintah publikasi aplikasi host yang membuat tautan):
+
+- Apache harus mengizinkan `Options FollowSymLinks` (atau `SymLinksIfOwnerMatch` dengan pemilik berkas yang sama) pada folder aset — sekaligus berarti `AllowOverride`/vhost harus mengizinkan `Options` tersebut.
+- `open_basedir` PHP (bila diset) harus mencakup direktori `vendor/` maupun direktori aset, agar PHP dapat membaca target tautan.
+- Nginx: `disable_symlinks` harus `off` (bawaan) atau `if_not_owner` dengan pemilik yang sama.
+
+Bila salah satu syarat tidak terpenuhi, gunakan penyalinan biasa (`vendor:publish`).
+
+### 10. Batas penggunaan & pembersihan staging
+
+| Kunci config | Bawaan | Fungsi |
+|---|---|---|
+| `max_upload_size` | `8` (MB) | Batas per berkas — berlaku untuk unggah biasa, unggah *chunk*, dan `crop_image` (body base64). |
+| `max_total_size` | `false` | Batas total isi `base_folder` (MB). Dihitung dengan menelusuri seluruh pohon folder, aktifkan hanya bila ukurannya wajar. |
+| `max_image_pixels` | `25000000` | Gambar raster dengan lebar × tinggi melebihi angka ini ditolak saat unggah/crop dan tidak dibuatkan thumbnail (*image/decompression bomb*). |
+| `max_batch_paths` | `200` | Jumlah maksimal `paths[]` per aksi `delete_files`. |
+| `throttle` | `'120,1'` | *Rate limit* rute `upload` & `execute` (`maksPermintaan,menit` per user). Satu *chunk* 2 MB = satu permintaan. `null` untuk mematikan. |
+| `chunk_ttl_minutes` | `60` | Umur staging *chunk* yang dianggap terbengkalai. |
+
+Berkas staging unggahan *chunk* (`storage/app/filemanager-chunks`) diikat ke session + user, dan sisa unggahan yang tidak selesai dihapus oleh `php artisan filemanager:prune-chunks` yang dijadwalkan **setiap jam** lewat scheduler Laravel. Bila host tidak menjalankan `schedule:run`, pasang cron langsung:
+
+```cron
+0 * * * * php /path/ke/aplikasi/artisan filemanager:prune-chunks
+```
+
+### 11. Hak akses & konteks modul
+
+- `permissions.access => null` (bawaan, demi kompatibilitas) berarti **semua user terautentikasi** — peran apa pun — bisa membuka dialog dan menelusuri/mengunduh seluruh isi disk. Disarankan `'access' => 'b'` agar membutuhkan hak baca pada modul yang di-*stamp* lewat `filemanager_authorize()`.
+- Konteks modul **bukan batas keamanan**: disimpan di satu kunci session (`filemanager.context`) yang ditimpa halaman terakhir yang memanggil `filemanager_authorize()` — dengan dua tab terbuka, dialog di tab A berjalan dengan konteks modul tab B. Semua modul juga berbagi satu disk/`base_folder`, jadi hak per modul hanya membatasi **aksi**, bukan berkas yang terlihat. Butuh isolasi sungguhan? Pakai disk/`base_folder` terpisah per peran.
+
+---
+
+## 🧾 Jejak Audit & Ketahanan Storage
+
+Setiap aksi yang mengubah berkas — unggah, hapus, ubah nama, tempel (*paste*), buat folder/berkas, duplikasi, crop, simpan teks — memicu event `OpenSID\LaravelFilemanager\Events\FilemanagerActionPerformed` (`action`, `paths`, `userId`, `ip`) dan menulis satu baris `Log::info('filemanager.<aksi>', ...)`. Aplikasi host dapat mendengarkan event tersebut untuk log aktivitasnya sendiri.
+
+```dotenv
+FILEMANAGER_AUDIT_LOG=true            # false = hanya event, tanpa Log::info
+FILEMANAGER_AUDIT_LOG_CHANNEL=daily   # kosong = channel log bawaan aplikasi
+```
+
+Pada disk yang dikonfigurasi `'throw' => true` (S3, SFTP, dll.), kegagalan storage tidak lagi menjadi HTTP 500: galat dilaporkan lewat `report()` (log aplikasi) dan pengguna menerima pesan generik `storage_error` dengan HTTP 200, sesuai kontrak frontend lama.
 
 ---
 

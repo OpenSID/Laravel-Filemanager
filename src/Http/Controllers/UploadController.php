@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
+use OpenSID\LaravelFilemanager\Jobs\GenerateThumbnail;
+use OpenSID\LaravelFilemanager\Services\AuditLogger;
 use OpenSID\LaravelFilemanager\Services\FileContentValidator;
 use OpenSID\LaravelFilemanager\Services\FilenameSanitizer;
 use OpenSID\LaravelFilemanager\Services\FilesystemManager;
@@ -33,14 +35,14 @@ use OpenSID\LaravelFilemanager\Support\ResolvesFilemanagerContext;
  * sequence of Content-Range chunked requests, not a single upload. Since
  * that bundle is kept unmodified (see routes/filemanager.php), this
  * controller has to speak that chunk protocol: chunks are appended to a
- * local staging file keyed by folder+filename and only handed to
+ * local staging file keyed by session+user+folder+filename and only handed to
  * Storage/ThumbnailGenerator once the final chunk lands.
  *
- * Dropped vs. upstream: URL-based upload is only wired up if a host app
- * opts in via config('filemanager.url_upload_enabled') — it defaults to
- * false, matching this app's existing rfm/config/config.php ('url_upload'
- * was already false there), and the upload panel view doesn't render the
- * URL-upload tab unless it's enabled.
+ * Dropped vs. upstream: URL-based upload (fetching a remote file by URL) is
+ * not supported at all — this app's existing rfm/config/config.php already
+ * had 'url_upload' => false, the upload panel view never renders the
+ * URL-upload tab, and a request carrying only `url` (no `files`) simply
+ * yields an empty result. There is deliberately no config switch for it.
  */
 class UploadController extends Controller
 {
@@ -66,16 +68,11 @@ class UploadController extends Controller
         try {
             $folder = trim(str_replace('\\', '/', (string) $request->input('fldr', '')), '/');
 
-            // Strip absolute disk root / media path prefix if mistakenly passed
-            $diskConfig = config('filesystems.disks.'.$this->config->disk(), []);
-            $diskRoot = trim(str_replace('\\', '/', (string) ($diskConfig['root'] ?? '')), '/');
-            $basePath = trim(str_replace('\\', '/', (string) base_path()), '/');
-            $relativeDiskRoot = str_starts_with($diskRoot, $basePath)
-                ? trim(substr($diskRoot, strlen($basePath)), '/')
-                : $diskRoot;
-
-            if ($relativeDiskRoot !== '' && str_starts_with($folder, $relativeDiskRoot)) {
-                $folder = trim(substr($folder, strlen($relativeDiskRoot)), '/');
+            // Strip the disk root / media path prefix if mistakenly passed. Matched on whole
+            // segments, so a folder like 'media-extra' under disk root '.../media' is kept.
+            $relativeDiskRoot = $this->config->relativeDiskRoot();
+            if ($relativeDiskRoot !== '') {
+                $folder = FilemanagerConfig::stripPathPrefix($folder, $relativeDiskRoot) ?? $folder;
             }
 
             PathGuard::assertSafe($folder);
@@ -113,7 +110,18 @@ class UploadController extends Controller
                 continue;
             }
 
-            $results[] = $this->handleUpload($request, $file, $folder);
+            try {
+                $results[] = $this->handleUpload($request, $file, $folder);
+            } catch (\Throwable $e) {
+                // Disks with 'throw' => true (S3/SFTP/...) raise instead of
+                // returning false; keep the blueimp contract (HTTP 200 +
+                // per-file "error") instead of a 500 the widget can't show.
+                report($e);
+                $results[] = [
+                    'name' => $this->names->sanitize($file->getClientOriginalName()),
+                    'error' => trans('filemanager::filemanager.storage_error'),
+                ];
+            }
         }
 
         return response()->json(['files' => $results]);
@@ -141,6 +149,10 @@ class UploadController extends Controller
                 return ['name' => $originalName, 'error' => trans('filemanager::filemanager.max_size_reached', ['size' => $this->config->maxUploadSizeMb()])];
             }
 
+            if ($this->exceedsTotalSize((int) $file->getSize())) {
+                return ['name' => $originalName, 'error' => $this->totalSizeError()];
+            }
+
             return $this->finalize($file->getRealPath(), $originalName, $folder);
         }
 
@@ -150,7 +162,14 @@ class UploadController extends Controller
             return ['name' => $originalName, 'error' => trans('filemanager::filemanager.max_size_reached', ['size' => $this->config->maxUploadSizeMb()])];
         }
 
-        $stagingPath = $this->stagingPath($folder, $originalName);
+        // Checked on the first chunk (against the declared total) so a
+        // client doesn't stream megabytes into staging only to be refused
+        // at the end; finalize() re-checks against the real byte count.
+        if ($start === 0 && $this->exceedsTotalSize($total)) {
+            return ['name' => $originalName, 'error' => $this->totalSizeError()];
+        }
+
+        $stagingPath = $this->stagingPath($request, $folder, $originalName);
         File::ensureDirectoryExists(dirname($stagingPath));
 
         // Chunks must arrive in order and be contiguous: the new chunk has
@@ -168,8 +187,14 @@ class UploadController extends Controller
             return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong path')];
         }
 
+        // Stream the chunk onto the staging file instead of loading it into
+        // memory with file_get_contents().
         $chunk = fopen($stagingPath, $start === 0 ? 'wb' : 'ab');
-        fwrite($chunk, file_get_contents($file->getRealPath()));
+        $incoming = fopen($file->getRealPath(), 'rb');
+        if ($incoming !== false) {
+            stream_copy_to_stream($incoming, $chunk);
+            fclose($incoming);
+        }
         fclose($chunk);
 
         clearstatcache(true, $stagingPath);
@@ -183,10 +208,11 @@ class UploadController extends Controller
             return ['name' => $originalName, 'size' => $end + 1];
         }
 
-        $result = $this->finalize($stagingPath, $originalName, $folder);
-        @unlink($stagingPath);
-
-        return $result;
+        try {
+            return $this->finalize($stagingPath, $originalName, $folder);
+        } finally {
+            @unlink($stagingPath);
+        }
     }
 
     /**
@@ -201,22 +227,31 @@ class UploadController extends Controller
         // place both the single-shot and chunked paths converge with the
         // full file on disk, so it's the only place content can actually
         // be verified against what the extension claims.
+        if ($this->thumbnails->isImage($originalName) && $this->contentValidator->exceedsPixelLimit($localPath)) {
+            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()])];
+        }
+
         if (! $this->contentValidator->isValidUpload($localPath, $extension)) {
             return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong extension')];
+        }
+
+        if ($this->exceedsTotalSize((int) filesize($localPath))) {
+            return ['name' => $originalName, 'error' => $this->totalSizeError()];
         }
 
         $disk = $this->files->disk();
         $target = trim($folder.'/'.$originalName, '/');
 
+        $stored = false;
         // uniquePath() + put() is check-then-act: two parallel uploads of
         // the same name could both see "free" and overwrite each other.
         // Serialise them per target path so the second one sees the first
         // one's file and picks the next "_N" suffix instead.
-        $path = $this->withPathLock($target, function () use ($disk, $target, $localPath) {
+        $path = $this->withPathLock($target, function () use ($disk, $target, $localPath, &$stored) {
             $path = $this->uniquePath($disk, $target);
 
             $stream = fopen($localPath, 'r');
-            $disk->put($path, $stream);
+            $stored = $disk->put($path, $stream);
             if (is_resource($stream)) {
                 fclose($stream);
             }
@@ -224,16 +259,34 @@ class UploadController extends Controller
             return $path;
         });
 
+        // 'throw' => false disks report failure by returning false
+        if ($stored === false) {
+            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.storage_error')];
+        }
+
+        app(AuditLogger::class)->record('upload', [$path]);
+
         $entry = [
             'name' => basename($path),
             'size' => filesize($localPath),
             'url' => $this->files->url($path),
         ];
 
-        if ($this->thumbnails->isImage($path)
-            && $this->thumbnails->make($this->config->disk(), $path, $this->config->thumbsDisk(), $path)
-        ) {
-            $entry['thumbnailUrl'] = $this->files->thumbUrl($path);
+        if ($this->thumbnails->isImage($path)) {
+            $queue = config('filemanager.thumbnail_queue', false);
+
+            if ($queue) {
+                // Off the request: the upload response returns as soon as
+                // the original is stored; the grid shows the file-type icon
+                // until the worker has written the thumbnail.
+                $job = new GenerateThumbnail($this->config->disk(), $path, $this->config->thumbsDisk(), $path);
+                if (is_string($queue)) {
+                    $job->onQueue($queue);
+                }
+                dispatch($job);
+            } elseif ($this->thumbnails->make($this->config->disk(), $path, $this->config->thumbsDisk(), $path)) {
+                $entry['thumbnailUrl'] = $this->files->thumbUrl($path);
+            }
         }
 
         return $entry;
@@ -260,9 +313,40 @@ class UploadController extends Controller
         return [(int) $matches[1], (int) $matches[2], (int) $matches[3]];
     }
 
-    protected function stagingPath(string $folder, string $name): string
+    /**
+     * Keyed by session + user as well as folder+name: two operators
+     * uploading "foto.jpg" into the same folder at the same time must not
+     * append into (and corrupt or hijack) each other's staging file.
+     * Leftovers from abandoned uploads are swept by filemanager:prune-chunks.
+     */
+    protected function stagingPath(Request $request, string $folder, string $name): string
     {
-        return storage_path('app/filemanager-chunks/'.sha1($folder.'|'.$name));
+        $sessionId = $request->hasSession() ? $request->session()->getId() : '';
+        $userId = (string) ($request->user()?->getAuthIdentifier() ?? '');
+
+        return $this->config->chunkStagingDirectory().'/'.sha1($sessionId.'|'.$userId.'|'.$folder.'|'.$name);
+    }
+
+    /**
+     * Enforces config('filemanager.max_total_size') — the combined size of
+     * everything under the base folder, including the incoming bytes.
+     */
+    protected function exceedsTotalSize(int $incomingBytes): bool
+    {
+        $limit = $this->config->maxTotalSizeBytes();
+
+        if ($limit === false) {
+            return false;
+        }
+
+        [$used] = $this->files->directoryStats($this->config->baseFolder());
+
+        return $used + $incomingBytes > $limit;
+    }
+
+    protected function totalSizeError(): string
+    {
+        return trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]);
     }
 
     /**

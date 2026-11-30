@@ -120,6 +120,29 @@ class DialogRouteTest extends TestCase
     }
 
     #[Test]
+    public function the_grid_uses_thumbnails_only_for_images_that_have_one(): void
+    {
+        // #9: thumbnail presence comes from one listing of the thumbs folder
+        // (FilesystemManager::thumbnailIndex) instead of exists() per image.
+        Storage::fake('filemanager');
+        Storage::fake('filemanager_thumbs', ['url' => 'http://thumbs.test/t']);
+        config(['filemanager.extensions.image' => ['jpg', 'png']]);
+
+        Storage::disk('filemanager')->put('galeri/ada.jpg', 'x');
+        Storage::disk('filemanager')->put('galeri/tanpa.png', 'x');
+        Storage::disk('filemanager_thumbs')->put('galeri/ada.jpg', 't');
+
+        $this->actingAsUser();
+        $this->allowAllFilemanagerAbilities();
+
+        $this->get(route('filemanager.dialog', ['fldr' => 'galeri']))
+            ->assertOk()
+            ->assertSee('http://thumbs.test/t/galeri/ada.jpg', false)
+            ->assertDontSee('http://thumbs.test/t/galeri/tanpa.png', false)
+            ->assertSee('tanpa.png', false);
+    }
+
+    #[Test]
     public function the_dialog_cannot_be_framed_by_foreign_origins_by_default(): void
     {
         $this->actingAsUser();

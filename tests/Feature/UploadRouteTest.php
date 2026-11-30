@@ -3,12 +3,18 @@
 namespace OpenSID\LaravelFilemanager\Tests\Feature;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use OpenSID\LaravelFilemanager\Http\Controllers\UploadController;
+use OpenSID\LaravelFilemanager\Jobs\GenerateThumbnail;
+use OpenSID\LaravelFilemanager\Services\ThumbnailGenerator;
 use OpenSID\LaravelFilemanager\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
@@ -146,6 +152,31 @@ class UploadRouteTest extends TestCase
     }
 
     #[Test]
+    public function strips_the_disk_root_prefix_from_fldr_only_on_whole_segments(): void
+    {
+        // Regression: a plain str_starts_with() turned 'media-extra' into '-extra'
+        // when the disk root is base_path('media').
+        config(['filesystems.disks.filemanager.root' => base_path('media')]);
+        // Uploads only go into folders that already exist (#14).
+        Storage::disk('filemanager')->makeDirectory('media-extra');
+        Storage::disk('filemanager')->makeDirectory('sub');
+
+        $this->post(route('filemanager.upload'), [
+            'fldr' => 'media-extra',
+            'files' => [UploadedFile::fake()->image('a.jpg')],
+        ])->assertOk();
+
+        $this->post(route('filemanager.upload'), [
+            'fldr' => 'media/sub',
+            'files' => [UploadedFile::fake()->image('b.jpg')],
+        ])->assertOk();
+
+        Storage::disk('filemanager')->assertExists('media-extra/a.jpg');
+        Storage::disk('filemanager')->assertMissing('-extra/a.jpg');
+        Storage::disk('filemanager')->assertExists('sub/b.jpg');
+    }
+
+    #[Test]
     public function a_second_upload_with_the_same_name_gets_a_unique_filename_instead_of_overwriting(): void
     {
         Storage::disk('filemanager')->put('photo.jpg', 'existing content');
@@ -231,13 +262,17 @@ class UploadRouteTest extends TestCase
         file_put_contents($tmp2, $chunk2);
         $file2 = new UploadedFile($tmp2, 'bigfile.zip', 'application/zip', null, true);
 
-        $this->call('POST', route('filemanager.upload'), ['fldr' => ''], [], ['files' => [$file1]], [
+        // A real browser carries its session cookie on every chunk; staging
+        // is keyed by that session, so the test must do the same.
+        $cookies = $this->sessionCookie(str_repeat('a', 40));
+
+        $this->call('POST', route('filemanager.upload'), ['fldr' => ''], $cookies, ['files' => [$file1]], [
             'HTTP_Content-Range' => 'bytes 0-2097151/3145728',
         ])->assertOk();
 
         Storage::disk('filemanager')->assertMissing('bigfile.zip');
 
-        $final = $this->call('POST', route('filemanager.upload'), ['fldr' => ''], [], ['files' => [$file2]], [
+        $final = $this->call('POST', route('filemanager.upload'), ['fldr' => ''], $cookies, ['files' => [$file2]], [
             'HTTP_Content-Range' => 'bytes 2097152-3145727/3145728',
         ]);
 
@@ -358,5 +393,156 @@ class UploadRouteTest extends TestCase
         $this->assertStringContainsString('partially uploaded', $response->json('files.0.error'));
 
         @unlink($tmp);
+    }
+
+    #[Test]
+    public function generates_the_thumbnail_synchronously_by_default(): void
+    {
+        $response = $this->post(route('filemanager.upload'), [
+            'fldr' => '',
+            'files' => [UploadedFile::fake()->image('sync.jpg', 400, 300)],
+        ]);
+
+        $this->assertArrayHasKey('thumbnailUrl', $response->json()['files'][0]);
+        Storage::disk('filemanager_thumbs')->assertExists('sync.jpg');
+    }
+
+    #[Test]
+    public function queues_the_thumbnail_when_thumbnail_queue_is_enabled(): void
+    {
+        // #9: thumbnail work moved out of the upload request on demand.
+        Queue::fake();
+        config(['filemanager.thumbnail_queue' => 'thumbnails']);
+
+        $response = $this->post(route('filemanager.upload'), [
+            'fldr' => '',
+            'files' => [UploadedFile::fake()->image('queued.jpg', 400, 300)],
+        ]);
+
+        $response->assertOk();
+        $this->assertArrayNotHasKey('thumbnailUrl', $response->json()['files'][0]);
+        Storage::disk('filemanager')->assertExists('queued.jpg');
+        Storage::disk('filemanager_thumbs')->assertMissing('queued.jpg');
+
+        Queue::assertPushedOn('thumbnails', GenerateThumbnail::class, function (GenerateThumbnail $job) {
+            return $job->sourcePath === 'queued.jpg' && $job->thumbPath === 'queued.jpg';
+        });
+    }
+
+    #[Test]
+    public function the_queued_thumbnail_job_writes_the_thumbnail(): void
+    {
+        Storage::disk('filemanager')->put('job.jpg', UploadedFile::fake()->image('job.jpg', 400, 300)->getContent());
+
+        (new GenerateThumbnail('filemanager', 'job.jpg', 'filemanager_thumbs', 'job.jpg'))
+            ->handle(app(ThumbnailGenerator::class));
+
+        Storage::disk('filemanager_thumbs')->assertExists('job.jpg');
+    }
+
+    #[Test]
+    public function a_chunk_from_another_session_cannot_continue_someone_elses_staging_file(): void
+    {
+        // Regression (#8): staging used to be sha1(folder|name) only, so a
+        // second operator uploading the same filename into the same folder
+        // appended into — and corrupted or hijacked — the first one's file.
+        config(['filemanager.extensions' => array_merge(config('filemanager.extensions'), ['archive' => ['zip']])]);
+
+        $tmp1 = tempnam(sys_get_temp_dir(), 'up');
+        file_put_contents($tmp1, "PK\x03\x04".str_repeat('A', 2 * 1024 * 1024 - 4));
+        $file1 = new UploadedFile($tmp1, 'shared.zip', 'application/zip', null, true);
+
+        $this->call('POST', route('filemanager.upload'), ['fldr' => ''], $this->sessionCookie(str_repeat('a', 40)), ['files' => [$file1]], [
+            'HTTP_Content-Range' => 'bytes 0-2097151/3145728',
+        ])->assertOk();
+
+        $tmp2 = tempnam(sys_get_temp_dir(), 'up');
+        file_put_contents($tmp2, str_repeat('B', 1024 * 1024));
+        $file2 = new UploadedFile($tmp2, 'shared.zip', 'application/zip', null, true);
+
+        $response = $this->call('POST', route('filemanager.upload'), ['fldr' => ''], $this->sessionCookie(str_repeat('b', 40)), ['files' => [$file2]], [
+            'HTTP_Content-Range' => 'bytes 2097152-3145727/3145728',
+        ]);
+
+        $response->assertOk();
+        $this->assertArrayHasKey('error', $response->json()['files'][0]);
+        Storage::disk('filemanager')->assertMissing('shared.zip');
+    }
+
+    #[Test]
+    public function max_total_size_is_enforced_on_upload(): void
+    {
+        // Regression (#8): max_total_size existed in config but was never read.
+        config(['filemanager.max_total_size' => 1]);
+        Storage::disk('filemanager')->put('existing.jpg', str_repeat('x', 900 * 1024));
+
+        $file = UploadedFile::fake()->image('photo.jpg', 400, 300)->size(200);
+
+        $response = $this->post(route('filemanager.upload'), ['fldr' => '', 'files' => [$file]]);
+
+        $response->assertOk();
+        $this->assertArrayHasKey('error', $response->json()['files'][0]);
+        Storage::disk('filemanager')->assertMissing('photo.jpg');
+    }
+
+    #[Test]
+    public function max_total_size_is_checked_on_the_first_chunk_before_anything_is_staged(): void
+    {
+        config(['filemanager.max_total_size' => 2]);
+        config(['filemanager.extensions' => array_merge(config('filemanager.extensions'), ['archive' => ['zip']])]);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'up');
+        file_put_contents($tmp, "PK\x03\x04".str_repeat('A', 1024));
+        $file = new UploadedFile($tmp, 'big.zip', 'application/zip', null, true);
+
+        $response = $this->call('POST', route('filemanager.upload'), ['fldr' => ''], [], ['files' => [$file]], [
+            'HTTP_Content-Range' => 'bytes 0-1027/3145728',
+        ]);
+
+        $this->assertArrayHasKey('error', $response->json()['files'][0]);
+        $this->assertSame([], glob(storage_path('app/filemanager-chunks/*')) ?: []);
+    }
+
+    #[Test]
+    public function an_image_over_the_pixel_limit_is_rejected_before_it_is_stored_or_thumbnailed(): void
+    {
+        // Image bomb (#8): a small file can declare a huge canvas; GD would
+        // then fatal with out-of-memory while making the thumbnail.
+        config(['filemanager.max_image_pixels' => 100 * 100]);
+
+        $file = UploadedFile::fake()->image('huge.png', 200, 200);
+
+        $response = $this->post(route('filemanager.upload'), ['fldr' => '', 'files' => [$file]]);
+
+        $response->assertOk();
+        $this->assertArrayHasKey('error', $response->json()['files'][0]);
+        Storage::disk('filemanager')->assertMissing('huge.png');
+        Storage::disk('filemanager_thumbs')->assertMissing('huge.png');
+    }
+
+    #[Test]
+    public function the_upload_route_is_rate_limited(): void
+    {
+        $route = app('router')->getRoutes()->getByName('filemanager.upload');
+
+        $this->assertContains(ThrottleRequests::class.':120,1', $route->gatherMiddleware());
+    }
+
+    /**
+     * Encrypted session cookie pinning the request to a fixed session id,
+     * the way a browser's cookie does across chunk requests.
+     */
+    protected function sessionCookie(string $sessionId): array
+    {
+        return [
+            config('session.cookie') => encrypt(CookieValuePrefix::create(config('session.cookie'), app('encrypter')->getKey()).$sessionId, false),
+        ];
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory(storage_path('app/filemanager-chunks'));
+
+        parent::tearDown();
     }
 }

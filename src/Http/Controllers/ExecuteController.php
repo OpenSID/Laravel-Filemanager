@@ -7,6 +7,7 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Gate;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
+use OpenSID\LaravelFilemanager\Services\AuditLogger;
 use OpenSID\LaravelFilemanager\Services\ClipboardManager;
 use OpenSID\LaravelFilemanager\Services\FileContentValidator;
 use OpenSID\LaravelFilemanager\Services\FilenameSanitizer;
@@ -58,6 +59,14 @@ class ExecuteController extends Controller
             };
         } catch (UnsafePathException) {
             return $this->ok(trans('filemanager::filemanager.wrong path'));
+        } catch (\Throwable $e) {
+            // Disks configured with 'throw' => true (S3/SFTP/...) raise
+            // instead of returning false. The legacy frontend only knows
+            // "HTTP 200, non-empty body = error", so a 500 would leave it
+            // hanging — report the real cause, show a generic message.
+            report($e);
+
+            return $this->ok(trans('filemanager::filemanager.storage_error'));
         }
     }
 
@@ -74,7 +83,9 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
-        $this->files->deleteFile($path);
+        if ($this->files->deleteFile($path)) {
+            $this->audit('delete_file', [$path]);
+        }
 
         return $this->ok();
     }
@@ -85,11 +96,26 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
-        foreach ((array) $request->input('paths', []) as $path) {
+        $paths = (array) $request->input('paths', []);
+
+        // Each entry costs a PathGuard pass plus up to two disk deletes
+        // (file + thumbnail); an unbounded list is a cheap way to pin a
+        // worker. Reject the whole request rather than half-apply it.
+        if (count($paths) > $this->config->maxBatchPaths()) {
+            return $this->ok(trans('filemanager::filemanager.too_many_paths', ['max' => $this->config->maxBatchPaths()]));
+        }
+
+        $deleted = [];
+
+        foreach ($paths as $path) {
             $safePath = $this->safePath((string) $path);
-            if (! $this->config->isHiddenFile(basename($safePath))) {
-                $this->files->deleteFile($safePath);
+            if (! $this->config->isHiddenFile(basename($safePath)) && $this->files->deleteFile($safePath)) {
+                $deleted[] = $safePath;
             }
+        }
+
+        if ($deleted !== []) {
+            $this->audit('delete_files', $deleted);
         }
 
         return $this->ok();
@@ -107,7 +133,9 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.wrong path'));
         }
 
-        $this->files->deleteDirectory($path);
+        if ($this->files->deleteDirectory($path)) {
+            $this->audit('delete_folder', [$path]);
+        }
 
         return $this->ok();
     }
@@ -130,6 +158,8 @@ class ExecuteController extends Controller
         if (! $this->files->makeDirectory($newPath)) {
             return $this->ok(trans('filemanager::filemanager.Rename_existing_folder'));
         }
+
+        $this->audit('create_folder', [$newPath]);
 
         return $this->ok();
     }
@@ -157,6 +187,8 @@ class ExecuteController extends Controller
         if (! $this->files->move($path, $newPath)) {
             return $this->ok(trans('filemanager::filemanager.Rename_existing_folder'));
         }
+
+        $this->audit('rename_folder', ['from' => $path, 'to' => $newPath]);
 
         return $this->ok();
     }
@@ -190,6 +222,7 @@ class ExecuteController extends Controller
         }
 
         $this->files->put($newPath, (string) $request->input('new_content', ''));
+        $this->audit('create_file', [$newPath]);
 
         return $this->ok();
     }
@@ -227,6 +260,8 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.Rename_existing_file'));
         }
 
+        $this->audit('rename_file', ['from' => $path, 'to' => $newPath]);
+
         return $this->ok();
     }
 
@@ -262,6 +297,8 @@ class ExecuteController extends Controller
         if (! $this->files->copy($path, $newPath)) {
             return $this->ok(trans('filemanager::filemanager.Rename_existing_file'));
         }
+
+        $this->audit('duplicate_file', ['from' => $path, 'to' => $newPath]);
 
         return $this->ok();
     }
@@ -312,6 +349,10 @@ class ExecuteController extends Controller
 
         $this->clipboard->clear();
 
+        if ($moved) {
+            $this->audit($action === 'copy' ? 'paste_copy' : 'paste_cut', ['from' => $sourcePath, 'to' => $newPath]);
+        }
+
         return $moved ? $this->ok() : $this->ok(trans('filemanager::filemanager.wrong action'));
     }
 
@@ -339,6 +380,7 @@ class ExecuteController extends Controller
         }
 
         $this->files->put($path, (string) $request->input('new_content', ''));
+        $this->audit('save_text_file', [$path]);
 
         return $this->ok();
     }
@@ -368,7 +410,10 @@ class ExecuteController extends Controller
 
     protected function join(string $dir, string $name): string
     {
+        // dirname() of a root-level path is "." — keep paths (and the audit
+        // log) as "name", not "./name"
         $dir = trim($dir, '/');
+        $dir = $dir === '.' ? '' : $dir;
 
         return $dir === '' ? $name : "{$dir}/{$name}";
     }
@@ -392,6 +437,17 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.wrong extension'));
         }
 
+        // Without this the only cap on image_data was PHP's post_max_size.
+        // Base64 inflates by 4/3, so bound the raw string before decoding
+        // (no point allocating the decoded copy of an oversized body), then
+        // re-check the exact decoded size below.
+        $maxBytes = $this->config->maxUploadSizeBytes();
+        $sizeError = trans('filemanager::filemanager.max_size_reached', ['size' => $this->config->maxUploadSizeMb()]);
+
+        if (strlen($dataUrl) > intdiv($maxBytes * 4, 3) + 1024) {
+            return $this->ok($sizeError);
+        }
+
         if (preg_match('/^data:image\/(\w+);base64,/', $dataUrl)) {
             $data = substr($dataUrl, strpos($dataUrl, ',') + 1);
             $decoded = base64_decode(preg_replace('/\s+/', '', $data), true);
@@ -400,6 +456,10 @@ class ExecuteController extends Controller
             }
         } else {
             return $this->ok(trans('filemanager::filemanager.Upload_error'));
+        }
+
+        if (strlen($decoded) > $maxBytes) {
+            return $this->ok($sizeError);
         }
 
         $targetPath = $path;
@@ -430,6 +490,13 @@ class ExecuteController extends Controller
         file_put_contents($tmp, $decoded);
 
         $validator = app(FileContentValidator::class);
+
+        if ($validator->exceedsPixelLimit($tmp)) {
+            @unlink($tmp);
+
+            return $this->ok(trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]));
+        }
+
         $targetExt = pathinfo($targetPath, PATHINFO_EXTENSION) ?: $extension;
         if (! $validator->isValidUpload($tmp, $targetExt)) {
             @unlink($tmp);
@@ -437,8 +504,22 @@ class ExecuteController extends Controller
             return $this->ok('File is dangerous');
         }
 
+        // max_total_size: an overwrite only adds the size difference.
+        $totalLimit = $this->config->maxTotalSizeBytes();
+        if ($totalLimit !== false) {
+            [$used] = $this->files->directoryStats($this->config->baseFolder());
+            $replaced = $this->files->exists($targetPath) ? (int) $this->files->disk()->size($targetPath) : 0;
+
+            if ($used - $replaced + strlen($decoded) > $totalLimit) {
+                @unlink($tmp);
+
+                return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+            }
+        }
+
         $this->files->put($targetPath, $decoded);
         @unlink($tmp);
+        $this->audit('crop_image', ['from' => $path, 'to' => $targetPath]);
 
         try {
             app(ThumbnailGenerator::class)->make(
@@ -454,8 +535,24 @@ class ExecuteController extends Controller
         return $this->ok();
     }
 
+    /**
+     * @param  array<string, string>|list<string>  $paths
+     */
+    protected function audit(string $action, array $paths): void
+    {
+        app(AuditLogger::class)->record($action, $paths);
+    }
+
+    /**
+     * nosniff: the body is a plain error string and must never be re-typed
+     * by the browser. no-store: per-session results, never worth caching.
+     */
     protected function ok(string $body = ''): Response
     {
-        return response($body, 200)->header('Content-Type', 'text/html; charset=UTF-8');
+        return response($body, 200)->withHeaders([
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'no-store, private',
+        ]);
     }
 }
