@@ -49,6 +49,10 @@ class DialogRouteTest extends TestCase
         // config('filemanager.middleware'), EnsureFilemanagerAccess must
         // still refuse an unauthenticated request rather than fall through
         // to the always-true default `filemanager.access` gate.
+        if (version_compare(app()->version(), '11.0.0', '<')) {
+            $this->markTestSkipped('withoutMiddleware() does not skip the auth alias before Laravel 11.');
+        }
+
         $this->withoutMiddleware(Authenticate::class);
         $this->allowAllFilemanagerAbilities();
 
