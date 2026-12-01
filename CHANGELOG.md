@@ -25,6 +25,7 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Keamanan
 
+- `include.js`: nama berkas dan URL di-escape sebelum dirangkai menjadi HTML yang dikirim ke editor induk; nama callback dari query hanya boleh memanggil fungsi buatan halaman induk (bukan fungsi bawaan seperti `alert`/`eval`); elemen target dicari lewat `getElementById` (#34).
 - Folder tersembunyi (`hidden_folders`) kini tidak bisa dibuka, diunduh, atau dioperasikan dengan mengetik path-nya, dan path yang lewat symlink ke luar `base_folder` (disk lokal) ditolak lewat `FilemanagerConfig::assertAccessiblePath()` (#34).
 - `PathGuard` menolak awalan drive Windows (`C:/`) (#34).
 - `move()`/`copy()` diserialisasi per path tujuan dengan lock cache (gagal tertutup bila lock tak didapat) dan lock unggahan yang habis waktu dicatat di log (#34).
