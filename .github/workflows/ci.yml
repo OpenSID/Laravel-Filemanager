@@ -52,6 +52,11 @@ jobs:
           restore-keys: composer-${{ matrix.php }}-${{ matrix.laravel }}-${{ matrix.stability }}-
 
       - name: Install dependencies
+        # Laravel 10/11 releases all carry published security advisories, which
+        # Composer blocks by default. They are installed here only to verify
+        # that the package still works on those versions.
+        env:
+          COMPOSER_NO_SECURITY_BLOCKING: ${{ (matrix.laravel == '10.*' || matrix.laravel == '11.*') && '1' || '' }}
         run: |
           composer require --dev "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
           composer update --${{ matrix.stability }} --prefer-dist --no-interaction --no-progress
