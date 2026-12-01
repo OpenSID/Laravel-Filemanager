@@ -94,7 +94,8 @@ class UploadController extends Controller
         $results = [];
 
         foreach ((is_array($uploaded) ? $uploaded : [$uploaded]) as $file) {
-            if (! $file) {
+            // Nested input (files[a][b]) yields arrays, not uploads.
+            if (! $file instanceof UploadedFile) {
                 continue;
             }
 

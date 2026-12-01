@@ -8,6 +8,7 @@ use OpenSID\LaravelFilemanager\Http\Controllers\DialogController;
 use OpenSID\LaravelFilemanager\Http\Controllers\DownloadController;
 use OpenSID\LaravelFilemanager\Http\Controllers\ExecuteController;
 use OpenSID\LaravelFilemanager\Http\Controllers\UploadController;
+use OpenSID\LaravelFilemanager\Http\Middleware\DropNonScalarInput;
 use OpenSID\LaravelFilemanager\Http\Middleware\EnsureFilemanagerAccess;
 
 /*
@@ -33,11 +34,12 @@ $throttle = config('filemanager.throttle', '120,1');
 $writeMiddleware = $throttle ? [ThrottleRequests::class.':'.$throttle] : [];
 
 Route::prefix(config('filemanager.route_prefix', 'filemanager'))
-    ->middleware(array_merge(config('filemanager.middleware', ['web', 'auth']), [EnsureFilemanagerAccess::class]))
+    ->middleware(array_merge(config('filemanager.middleware', ['web', 'auth']), [EnsureFilemanagerAccess::class, DropNonScalarInput::class]))
     ->group(function () use ($writeMiddleware): void {
         Route::get('/', [DialogController::class, 'show'])->name('filemanager.dialog');
 
         Route::match(['get', 'post'], 'ajax', [AjaxController::class, 'handle'])
+            ->middleware($writeMiddleware)
             ->name('filemanager.ajax');
 
         Route::post('execute', [ExecuteController::class, 'handle'])

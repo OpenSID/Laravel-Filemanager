@@ -123,7 +123,7 @@ class FileContentValidator
                 'svg' => $this->isSafeSvg($localPath),
                 // getimagesize() has no reliable .ico decoder across PHP
                 // builds; every other raster type must parse as an image.
-                'ico' => $this->isSafeRasterImage($localPath, false),
+                'ico' => $this->hasIcoSignature($localPath) && $this->isSafeRasterImage($localPath, false),
                 default => $this->isSafeRasterImage($localPath, true),
             };
         }
@@ -138,6 +138,22 @@ class FileContentValidator
         }
 
         return $this->isFreeOfEmbeddedScript($localPath);
+    }
+
+    /**
+     * ICONDIR header: reserved 0, then type 1 (icon) or 2 (cursor).
+     */
+    protected function hasIcoSignature(string $localPath): bool
+    {
+        $handle = @fopen($localPath, 'rb');
+        if ($handle === false) {
+            return false;
+        }
+
+        $header = fread($handle, 4);
+        fclose($handle);
+
+        return $header === "\x00\x00\x01\x00" || $header === "\x00\x00\x02\x00";
     }
 
     protected function isSafeSvg(string $localPath): bool
