@@ -301,12 +301,33 @@ class FilemanagerConfig
 
     public function isHiddenFile(string $name): bool
     {
-        return in_array($name, config('filemanager.hidden_files', []), true);
+        return $this->isListedName($name, config('filemanager.hidden_files', []));
     }
 
     public function isHiddenFolder(string $name): bool
     {
-        return in_array($name, config('filemanager.hidden_folders', []), true);
+        return $this->isListedName($name, config('filemanager.hidden_folders', []));
+    }
+
+    /**
+     * Case-insensitive match that ignores trailing dots/spaces: case-
+     * insensitive filesystems (Windows, macOS) resolve ".HTACCESS" and
+     * ".htaccess." to the protected ".htaccess".
+     *
+     * @param  array<int, string>  $list
+     */
+    protected function isListedName(string $name, array $list): bool
+    {
+        $normalize = static fn (string $value): string => mb_strtolower(rtrim($value, ". \t"));
+        $needle = $normalize($name);
+
+        foreach ($list as $entry) {
+            if ($needle === $normalize((string) $entry)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function isHiddenExtension(string $extension): bool
@@ -340,7 +361,7 @@ class FilemanagerConfig
      */
     public function maxImagePixels(): int
     {
-        return (int) config('filemanager.max_image_pixels', 25_000_000);
+        return (int) config('filemanager.max_image_pixels', 12_000_000);
     }
 
     /**
@@ -356,6 +377,11 @@ class FilemanagerConfig
      * Maximum number of entries accepted by a single bulk action
      * (delete_files' paths[]).
      */
+    public function maxStagingFiles(): int
+    {
+        return max(1, (int) config('filemanager.max_staging_files', 100));
+    }
+
     public function maxBatchPaths(): int
     {
         return max(1, (int) config('filemanager.max_batch_paths', 200));

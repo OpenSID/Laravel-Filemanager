@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Session;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureFilemanagerAccess
@@ -21,7 +22,10 @@ class EnsureFilemanagerAccess
         // config.
         abort_if(Auth::guest(), 401);
 
-        abort_unless(Gate::allows('filemanager.access'), 403);
+        // The module slug stamped by filemanager_authorize() must reach the
+        // gate, otherwise a configured permissions.access level is never
+        // evaluated for the module that opened the dialog.
+        abort_unless(Gate::allows('filemanager.access', Session::get('filemanager.context')), 403);
 
         return $next($request);
     }

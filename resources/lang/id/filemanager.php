@@ -160,6 +160,7 @@ return [
     'max_size_reached' => 'Ukuran berkas melebihi batas maksimal :size MB.',
     'max_total_size_reached' => 'Kapasitas penyimpanan filemanager penuh (batas total :size MB).',
     'image_too_large' => 'Dimensi gambar terlalu besar (maksimal :pixels megapiksel).',
+    'too_many_uploads' => 'Terlalu banyak unggahan yang sedang berlangsung. Coba lagi sebentar lagi.',
     'too_many_paths' => 'Terlalu banyak berkas dipilih (maksimal :max per aksi).',
     'Upload_max_size_info' => 'Ukuran maksimal per berkas: :size MB.',
     'upload_rejected_by_server' => 'Server menolak ukuran permintaan. Hubungi pengelola hosting untuk menaikkan post_max_size, upload_max_filesize atau client_max_body_size.',

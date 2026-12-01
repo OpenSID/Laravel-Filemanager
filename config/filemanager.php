@@ -180,10 +180,15 @@ return [
     // Decompression-bomb guard: raster images whose header declares more
     // than this many pixels (width x height) are rejected on upload/crop
     // and never thumbnailed. GD needs ~5 bytes/pixel, so 25 MP ~ 125 MB.
-    'max_image_pixels' => 25_000_000,
+    'max_image_pixels' => 12_000_000,
 
     // Max entries in one bulk action (delete_files paths[]).
     'max_batch_paths' => 200,
+
+    // Maximum number of unfinished chunked uploads (staging files) open at
+    // once across all users; further uploads are refused until they finish
+    // or filemanager:prune-chunks removes the stale ones.
+    'max_staging_files' => 100,
 
     // Abandoned chunk-upload staging files (storage/app/filemanager-chunks)
     // older than this are removed by the hourly filemanager:prune-chunks.
