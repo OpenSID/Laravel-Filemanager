@@ -185,6 +185,16 @@ return [
     // Max entries in one bulk action (delete_files paths[]).
     'max_batch_paths' => 200,
 
+    // Show the inline PDF preview (iframe). Off by default because the
+    // generated .htaccess and the documented Nginx block force PDFs to
+    // download (a PDF viewer runs JavaScript on the site origin); turn it on
+    // only after serving PDFs inline from a separate, cookie-less host.
+    'pdf_inline_preview' => false,
+
+    // Largest text file (KB) that may be created, saved or opened in the
+    // built-in text editor.
+    'max_text_edit_size_kb' => 512,
+
     // Maximum number of unfinished chunked uploads (staging files) open at
     // once across all users; further uploads are refused until they finish
     // or filemanager:prune-chunks removes the stale ones.

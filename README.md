@@ -350,6 +350,8 @@ Bila salah satu syarat tidak terpenuhi, gunakan penyalinan biasa (`vendor:publis
 | `max_upload_size` | `8` (MB) | Batas per berkas — berlaku untuk unggah biasa, unggah *chunk*, dan `crop_image` (body base64). |
 | `max_total_size` | `false` | Batas total isi `base_folder` (MB). Dihitung dengan menelusuri seluruh pohon folder, aktifkan hanya bila ukurannya wajar. |
 | `max_image_pixels` | `12000000` | Gambar raster dengan lebar × tinggi melebihi angka ini ditolak saat unggah/crop dan tidak dibuatkan thumbnail (*image/decompression bomb*). |
+| `pdf_inline_preview` | `false` | Tampilkan pratinjau PDF (iframe). Mati secara bawaan karena `.htaccess`/Nginx memaksa PDF diunduh; aktifkan hanya bila PDF disajikan inline dari host terpisah tanpa cookie. |
+| `max_text_edit_size_kb` | `512` | Ukuran maksimal (KB) berkas teks yang boleh dibuat, disimpan, atau dibuka di editor teks. |
 | `max_batch_paths` | `200` | Jumlah maksimal `paths[]` per aksi `delete_files`. |
 | `throttle` | `'120,1'` | *Rate limit* rute `upload` & `execute` (`maksPermintaan,menit` per user). Satu *chunk* 2 MB = satu permintaan. `null` untuk mematikan. |
 | `chunk_ttl_minutes` | `60` | Umur staging *chunk* yang dianggap terbengkalai. |

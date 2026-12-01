@@ -47,7 +47,14 @@ if (! function_exists('filemanager_asset')) {
     {
         $base = trim((string) config('filemanager.assets_url_path', 'assets/vendor/filemanager'), '/');
 
-        $url = str_replace('/index.php', '', url($base.'/'.ltrim($path, '/')));
+        $relative = $base.'/'.ltrim($path, '/');
+
+        // Like file URLs, assets follow app.url when use_app_url is on, so a
+        // forged Host header cannot reach <script src> / <link href>.
+        $appUrl = (string) config('app.url', '');
+        $url = config('filemanager.use_app_url') && $appUrl !== ''
+            ? rtrim($appUrl, '/').'/'.$relative
+            : str_replace('/index.php', '', url($relative));
 
         $version = filemanager_asset_version();
 

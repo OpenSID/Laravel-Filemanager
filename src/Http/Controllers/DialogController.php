@@ -225,6 +225,7 @@ class DialogController extends Controller
         try {
             PathGuard::assertSafe($fldr);
             PathGuard::assertInsideBaseFolder($fldr, $baseFolder);
+            $this->files->config()->assertAccessiblePath($fldr);
         } catch (UnsafePathException) {
             $fldr = $defaultFldr;
         }

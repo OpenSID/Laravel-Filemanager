@@ -9,6 +9,8 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
+- Rute `upload` memakai method controller (`UploadController::handle`) alih-alih closure sehingga `route:cache` berfungsi; peringatan log saat `base_folder` dianggap seluruh disk; berkas temp `crop_image` selalu dibersihkan (#34).
+- Pratinjau PDF di grid sekarang opsional (`pdf_inline_preview`, mati bawaan) karena bertabrakan dengan aturan unduh PDF di `.htaccess`/Nginx (#34).
 - `composer.json` mendeklarasikan paket Illuminate yang dipakai (`auth`, `bus`, `cache`, `events`, `queue`, `session`, `translation`, `view`); berkas `LICENSE` ditambahkan; CI memakai `permissions: contents: read`; README menyebut Laravel 10–13 (#34).
 - `package.json` kembali sama dengan versi aset yang benar-benar dikirim (jQuery 3.7.1, jQuery UI 1.13.3, Cropper.js 1.5.9) dan Dependabot tidak lagi mengusulkan versi mayor jQuery/Cropper yang tidak kompatibel; klaim di README dan `analisis.md` disesuaikan dengan kode (#34).
 - Unggahan berkas > 2 MB gagal (HTTP 413) di hosting dengan `post_max_size`/
@@ -23,6 +25,11 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Keamanan
 
+- Folder tersembunyi (`hidden_folders`) kini tidak bisa dibuka, diunduh, atau dioperasikan dengan mengetik path-nya, dan path yang lewat symlink ke luar `base_folder` (disk lokal) ditolak lewat `FilemanagerConfig::assertAccessiblePath()` (#34).
+- `PathGuard` menolak awalan drive Windows (`C:/`) (#34).
+- `move()`/`copy()` diserialisasi per path tujuan dengan lock cache (gagal tertutup bila lock tak didapat) dan lock unggahan yang habis waktu dicatat di log (#34).
+- Pembuatan, penyimpanan, dan pembukaan berkas teks dibatasi `max_text_edit_size_kb` (bawaan 512 KB) (#34).
+- `filemanager_asset()` mengikuti `app.url` saat `use_app_url` aktif, dan URL berkas pada disk lokal di-encode sehingga nama berisi `?` atau `%` tidak merusak tautan (#34).
 - Aksi `copy_cut` dan `clear_clipboard` pada rute `ajax` hanya menerima POST (GET → 405) dan rute `ajax` kini kena throttle (#34).
 - Input bertipe array pada kunci string (`fldr[]`, `path[]`, `name[]`, dst.) diabaikan oleh middleware `DropNonScalarInput`, bukan lagi HTTP 500; elemen `files[a][b]` pada unggahan dilewati (#34).
 - `FilenameSanitizer`: UTF-8 rusak diperbaiki lebih dulu agar karakter kontrol/format (mis. RLO) tetap terbuang, tanda `:` dibuang, dan nama perangkat Windows (`con`, `nul`, `lptN`, ...) diawali `_` (#34).

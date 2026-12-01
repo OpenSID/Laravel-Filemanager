@@ -229,6 +229,10 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.Rename_existing_file'));
         }
 
+        if (strlen((string) $request->input('new_content', '')) > $this->config->maxTextEditBytes()) {
+            return $this->ok(trans('filemanager::filemanager.file_too_large_to_edit'));
+        }
+
         $this->files->put($newPath, (string) $request->input('new_content', ''));
         $this->audit('create_file', [$newPath]);
 
@@ -317,7 +321,8 @@ class ExecuteController extends Controller
             return $this->ok();
         }
 
-        $destinationDir = $this->safePath($request->input('path', ''));
+        // A hidden destination gets its own, more specific refusal below.
+        $destinationDir = $this->safePath($request->input('path', ''), checkHiddenFolders: false);
         $sourcePath = (string) $this->clipboard->path();
         $action = $this->clipboard->action();
 
@@ -393,6 +398,10 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.File_Open_Edit_Not_Allowed'));
         }
 
+        if (strlen((string) $request->input('new_content', '')) > $this->config->maxTextEditBytes()) {
+            return $this->ok(trans('filemanager::filemanager.file_too_large_to_edit'));
+        }
+
         $this->files->put($path, (string) $request->input('new_content', ''));
         $this->audit('save_text_file', [$path]);
 
@@ -407,7 +416,7 @@ class ExecuteController extends Controller
      * would only discover as a fatal TypeError, i.e. a 500, the very first
      * time someone operated on the root folder.
      */
-    protected function safePath(mixed $path): string
+    protected function safePath(mixed $path, bool $checkHiddenFolders = true): string
     {
         $baseFolder = $this->config->baseFolder();
         $path = (string) $path;
@@ -418,6 +427,7 @@ class ExecuteController extends Controller
 
         PathGuard::assertSafe($path);
         PathGuard::assertInsideBaseFolder($path, $baseFolder);
+        $this->config->assertAccessiblePath($path, $checkHiddenFolders);
 
         return trim($path, '/');
     }
@@ -508,47 +518,52 @@ class ExecuteController extends Controller
         $tmp = tempnam(sys_get_temp_dir(), 'rfmCrop');
         file_put_contents($tmp, $decoded);
 
-        $validator = app(FileContentValidator::class);
+        try {
 
-        if ($validator->exceedsPixelLimit($tmp)) {
-            @unlink($tmp);
+            $validator = app(FileContentValidator::class);
 
-            return $this->ok(trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]));
-        }
-
-        $targetExt = pathinfo($targetPath, PATHINFO_EXTENSION) ?: $extension;
-        if (! $validator->isValidUpload($tmp, $targetExt)) {
-            @unlink($tmp);
-
-            return $this->ok(trans('filemanager::filemanager.file_dangerous'));
-        }
-
-        // max_total_size: an overwrite only adds the size difference.
-        $totalLimit = $this->config->maxTotalSizeBytes();
-        if ($totalLimit !== false) {
-            [$used] = $this->files->directoryStats($this->config->baseFolder());
-            $replaced = $this->files->exists($targetPath) ? (int) $this->files->disk()->size($targetPath) : 0;
-
-            if ($used - $replaced + strlen($decoded) > $totalLimit) {
+            if ($validator->exceedsPixelLimit($tmp)) {
                 @unlink($tmp);
 
-                return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+                return $this->ok(trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]));
             }
-        }
 
-        $this->files->put($targetPath, $decoded);
-        @unlink($tmp);
-        $this->audit('crop_image', ['from' => $path, 'to' => $targetPath]);
+            $targetExt = pathinfo($targetPath, PATHINFO_EXTENSION) ?: $extension;
+            if (! $validator->isValidUpload($tmp, $targetExt)) {
+                @unlink($tmp);
 
-        try {
-            app(ThumbnailGenerator::class)->make(
-                $this->config->disk(),
-                $targetPath,
-                $this->config->thumbsDisk(),
-                $targetPath
-            );
-        } catch (\Throwable) {
-            // best-effort thumbnail recreation
+                return $this->ok(trans('filemanager::filemanager.file_dangerous'));
+            }
+
+            // max_total_size: an overwrite only adds the size difference.
+            $totalLimit = $this->config->maxTotalSizeBytes();
+            if ($totalLimit !== false) {
+                [$used] = $this->files->directoryStats($this->config->baseFolder());
+                $replaced = $this->files->exists($targetPath) ? (int) $this->files->disk()->size($targetPath) : 0;
+
+                if ($used - $replaced + strlen($decoded) > $totalLimit) {
+                    @unlink($tmp);
+
+                    return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+                }
+            }
+
+            $this->files->put($targetPath, $decoded);
+            @unlink($tmp);
+            $this->audit('crop_image', ['from' => $path, 'to' => $targetPath]);
+
+            try {
+                app(ThumbnailGenerator::class)->make(
+                    $this->config->disk(),
+                    $targetPath,
+                    $this->config->thumbsDisk(),
+                    $targetPath
+                );
+            } catch (\Throwable) {
+                // best-effort thumbnail recreation
+            }
+        } finally {
+            @unlink($tmp);
         }
 
         return $this->ok();

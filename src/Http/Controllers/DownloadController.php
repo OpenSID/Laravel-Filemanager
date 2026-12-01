@@ -43,6 +43,7 @@ class DownloadController extends Controller
             PathGuard::assertSafe($name);
             PathGuard::assertInsideBaseFolder($path, $baseFolder);
             PathGuard::assertInsideBaseFolder($fullPath, $baseFolder);
+            $this->files->config()->assertAccessiblePath($fullPath);
         } catch (UnsafePathException) {
             abort(400, trans('filemanager::filemanager.wrong path'));
         }

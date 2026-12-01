@@ -1,6 +1,5 @@
 <?php
 
-use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Route;
 use OpenSID\LaravelFilemanager\Http\Controllers\AjaxController;
@@ -46,11 +45,9 @@ Route::prefix(config('filemanager.route_prefix', 'filemanager'))
             ->middleware($writeMiddleware)
             ->name('filemanager.execute');
 
-        Route::match(['get', 'post'], 'upload', function (Request $request, UploadController $controller) {
-            return $request->isMethod('GET')
-                ? $controller->index($request)
-                : $controller->store($request);
-        })->middleware($writeMiddleware)->name('filemanager.upload');
+        Route::match(['get', 'post'], 'upload', [UploadController::class, 'handle'])
+            ->middleware($writeMiddleware)
+            ->name('filemanager.upload');
 
         Route::post('download', [DownloadController::class, 'stream'])
             ->name('filemanager.download');
