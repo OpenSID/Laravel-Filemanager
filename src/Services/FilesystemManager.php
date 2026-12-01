@@ -12,6 +12,7 @@ use League\Flysystem\DirectoryAttributes;
 use League\Flysystem\FileAttributes;
 use League\Flysystem\StorageAttributes;
 use League\Flysystem\SymbolicLinkEncountered;
+use League\Flysystem\UnableToListContents;
 use OpenSID\LaravelFilemanager\Support\FilemanagerConfig;
 
 /**
@@ -49,7 +50,11 @@ class FilesystemManager
     {
         try {
             return iterator_to_array($disk->listContents($directory, false), false);
-        } catch (SymbolicLinkEncountered $e) {
+        } catch (UnableToListContents $e) {
+            if (! $e->getPrevious() instanceof SymbolicLinkEncountered) {
+                throw $e;
+            }
+
             // The local adapter refuses to list a folder that contains a
             // symbolic link, which would make the whole folder unusable
             // because of one link. List it again, leaving the links out.
