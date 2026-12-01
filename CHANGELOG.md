@@ -27,7 +27,6 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 - Staging chunk: chunk dengan urutan salah ditolak tanpa menghapus progres unggahan, dan jumlah unggahan chunk yang terbuka dibatasi `max_staging_files` (bawaan 100) (#34).
 - `max_image_pixels` bawaan diturunkan dari 25 juta ke 12 juta agar muat di `memory_limit` 128 MB (#34).
 - `filemanager:harden` menolak berjalan bila disk berakar di `base_path()` tanpa `base_folder`, kecuali dengan `--force` (#34).
-
 - `DownloadController`: `path` kosong kini diarahkan ke `base_folder` (bukan root disk) dan `fullPath` dicek ulang terhadap `base_folder` (#7).
 - Unduhan memakai whitelist ekstensi (`extensions`, plus `editable_text_extensions` saat penyuntingan teks aktif); `.env`, `.sql`, `.log`, `.pem`, dst. ditolak (#7).
 - `copy_cut` dan `paste_clipboard` menerapkan aturan yang sama dengan hapus/ganti nama: berkas pelindung (`.htaccess`, `index.html`), folder tersembunyi, dan ekstensi di luar whitelist ditolak, baik di sumber maupun tujuan (#7).
