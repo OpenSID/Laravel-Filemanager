@@ -2,6 +2,7 @@
 
 use Composer\InstalledVersions;
 use Illuminate\Support\Facades\Session;
+use OpenSID\LaravelFilemanager\Support\FilemanagerConfig;
 
 if (! function_exists('filemanager_authorize')) {
     /**
@@ -54,7 +55,7 @@ if (! function_exists('filemanager_asset')) {
         $appUrl = (string) config('app.url', '');
         $url = config('filemanager.use_app_url') && $appUrl !== ''
             ? rtrim($appUrl, '/').'/'.$relative
-            : str_replace('/index.php', '', url($relative));
+            : FilemanagerConfig::withoutIndexPhp(url($relative));
 
         $version = filemanager_asset_version();
 

@@ -9,6 +9,9 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
+- Folder yang berisi symbolic link tetap bisa ditampilkan (tautan dilewati) alih-alih seluruh folder gagal dibuka pada disk lokal (#34).
+- Peringatan "root disk = root aplikasi" tidak lagi dijalankan pada setiap boot; kini dicatat (maks. sekali sehari) saat filemanager dipakai (#34).
+- Hanya segmen `/index.php` tepat setelah host yang dibuang dari URL, bukan substring yang kebetulan ada di path berkas (#34).
 - CI menguji setiap versi Laravel yang didukung (10–13) lewat matriks, dan action GitHub di-pin ke SHA commit (#34).
 - Rute `upload` memakai method controller (`UploadController::handle`) alih-alih closure sehingga `route:cache` berfungsi; peringatan log saat `base_folder` dianggap seluruh disk; berkas temp `crop_image` selalu dibersihkan (#34).
 - Pratinjau PDF di grid sekarang opsional (`pdf_inline_preview`, mati bawaan) karena bertabrakan dengan aturan unduh PDF di `.htaccess`/Nginx (#34).
@@ -26,6 +29,9 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Keamanan
 
+- Middleware akses memakai guard yang dikonfigurasi (`filemanager.guard` / `FILEMANAGER_GUARD`) dan memeriksa gate untuk user guard itu, sehingga host dengan guard non-bawaan tidak salah ditolak atau diloloskan (#34).
+- Penolakan unggahan kini membedakan tanda tangan berkas yang tidak cocok (`wrong extension`) dari skrip/markup tersembunyi (`file_dangerous`); `FileContentValidator::rejectionReason()` ditambahkan (#34).
+- `crop_image` menghapus thumbnail lama bila thumbnail baru gagal dibuat, alih-alih menampilkan gambar usang (#34).
 - `include.js`: nama berkas dan URL di-escape sebelum dirangkai menjadi HTML yang dikirim ke editor induk; nama callback dari query hanya boleh memanggil fungsi buatan halaman induk (bukan fungsi bawaan seperti `alert`/`eval`); elemen target dicari lewat `getElementById` (#34).
 - Folder tersembunyi (`hidden_folders`) kini tidak bisa dibuka, diunduh, atau dioperasikan dengan mengetik path-nya, dan path yang lewat symlink ke luar `base_folder` (disk lokal) ditolak lewat `FilemanagerConfig::assertAccessiblePath()` (#34).
 - `PathGuard` menolak awalan drive Windows (`C:/`) (#34).
