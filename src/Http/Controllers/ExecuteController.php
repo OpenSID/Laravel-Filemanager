@@ -552,8 +552,10 @@ class ExecuteController extends Controller
             @unlink($tmp);
             $this->audit('crop_image', ['from' => $path, 'to' => $targetPath]);
 
+            $thumbnailMade = false;
+
             try {
-                app(ThumbnailGenerator::class)->make(
+                $thumbnailMade = app(ThumbnailGenerator::class)->make(
                     $this->config->disk(),
                     $targetPath,
                     $this->config->thumbsDisk(),
@@ -561,6 +563,12 @@ class ExecuteController extends Controller
                 );
             } catch (\Throwable) {
                 // best-effort thumbnail recreation
+            }
+
+            // The previous thumbnail shows the image as it was before the
+            // crop; better none (the grid falls back to the icon) than stale.
+            if (! $thumbnailMade) {
+                $this->files->deleteThumbnail($targetPath);
             }
         } finally {
             @unlink($tmp);

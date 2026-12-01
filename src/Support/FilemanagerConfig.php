@@ -2,6 +2,7 @@
 
 namespace OpenSID\LaravelFilemanager\Support;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
 
@@ -305,6 +306,43 @@ class FilemanagerConfig
      * application root itself — every operation (download, delete, rename,
      * cut) can then reach .env, vendor/, storage/ and so on.
      */
+    /**
+     * Drops a "/index.php" front-controller segment right after the host,
+     * leaving a file name that happens to contain "/index.php" untouched.
+     */
+    public static function withoutIndexPhp(string $url): string
+    {
+        return preg_replace('#^([a-z][a-z0-9+.-]*://[^/]+)/index\.php(?=/|$)#i', '$1', $url) ?? $url;
+    }
+
+    /**
+     * With base_folder empty nothing confines the disk; when its root is the
+     * application root, delete/rename/download can reach .env, vendor/ and
+     * storage/. Logs a warning (once a day) instead of failing, so an existing
+     * install keeps working while the operator fixes the configuration. Called
+     * from the access middleware, i.e. only when the filemanager is used.
+     */
+    public function warnIfExposesApplicationRoot(): void
+    {
+        try {
+            if (! $this->exposesApplicationRoot()) {
+                return;
+            }
+        } catch (\Throwable) {
+            return;
+        }
+
+        try {
+            if (! Cache::add('filemanager.warned_disk_root_is_app_root', true, now()->addDay())) {
+                return;
+            }
+        } catch (\Throwable) {
+            // cache store unavailable — still warn
+        }
+
+        Log::warning('[filemanager] Disk "'.config('filemanager.disk').'" berakar di base_path() dan filemanager.base_folder kosong: seluruh berkas aplikasi (.env, vendor/, storage/) dapat dijangkau filemanager. Isi FILEMANAGER_BASE_FOLDER atau arahkan root disk ke folder unggahan.');
+    }
+
     public function exposesApplicationRoot(): bool
     {
         if ($this->baseFolder() !== '') {

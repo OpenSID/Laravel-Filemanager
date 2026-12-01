@@ -114,30 +114,48 @@ class FileContentValidator
      */
     protected const POLYGLOT_PATTERN = '/(<\s*script|<\?php|<\?(?!'.self::ALLOWED_PROCESSING_INSTRUCTIONS.')(?=[\x09\x0A\x0D\x20-\x7E]{'.self::MIN_CODE_RUN_AFTER_SHORT_TAG.',})|<!doctype\s+html|<\s*html\b|<\s*body\b)/i';
 
+    public const REJECTED_SIGNATURE = 'signature';
+
+    public const REJECTED_CONTENT = 'content';
+
     public function isValidUpload(string $localPath, string $extension): bool
+    {
+        return $this->rejectionReason($localPath, $extension) === null;
+    }
+
+    /**
+     * Why an upload is refused: REJECTED_SIGNATURE (the bytes do not match
+     * the extension), REJECTED_CONTENT (script or markup hidden in the
+     * file), or null when it is acceptable.
+     */
+    public function rejectionReason(string $localPath, string $extension): ?string
     {
         $extension = mb_strtolower(ltrim($extension, '.'));
 
-        if (in_array($extension, config('filemanager.extensions.image', []), true)) {
-            return match ($extension) {
-                'svg' => $this->isSafeSvg($localPath),
-                // getimagesize() has no reliable .ico decoder across PHP
-                // builds; every other raster type must parse as an image.
-                'ico' => $this->hasIcoSignature($localPath) && $this->isSafeRasterImage($localPath, false),
-                default => $this->isSafeRasterImage($localPath, true),
-            };
+        if ($extension === 'svg') {
+            return $this->isSafeSvg($localPath) ? null : self::REJECTED_CONTENT;
         }
 
-        if ($extension === 'svg') {
-            return $this->isSafeSvg($localPath);
+        if (in_array($extension, config('filemanager.extensions.image', []), true)) {
+            // getimagesize() has no reliable .ico decoder across PHP builds;
+            // every other raster type must parse as an image.
+            if ($extension === 'ico') {
+                if (! $this->hasIcoSignature($localPath)) {
+                    return self::REJECTED_SIGNATURE;
+                }
+            } elseif (@getimagesize($localPath) === false || $this->exceedsPixelLimit($localPath)) {
+                return self::REJECTED_SIGNATURE;
+            }
+
+            return $this->isFreeOfEmbeddedScript($localPath) ? null : self::REJECTED_CONTENT;
         }
 
         // Non-image allowed type: signature must verify, then no polyglot.
         if (! $this->matchesKnownSignature($localPath, $extension)) {
-            return false;
+            return self::REJECTED_SIGNATURE;
         }
 
-        return $this->isFreeOfEmbeddedScript($localPath);
+        return $this->isFreeOfEmbeddedScript($localPath) ? null : self::REJECTED_CONTENT;
     }
 
     /**

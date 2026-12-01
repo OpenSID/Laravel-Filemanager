@@ -195,6 +195,11 @@ return [
     // built-in text editor.
     'max_text_edit_size_kb' => 512,
 
+    // Auth guard that identifies the user of the filemanager (null = the
+    // application's default guard). Set it when the host signs its admins in
+    // through a non-default guard.
+    'guard' => env('FILEMANAGER_GUARD'),
+
     // Maximum number of unfinished chunked uploads (staging files) open at
     // once across all users; further uploads are refused until they finish
     // or filemanager:prune-chunks removes the stale ones.

@@ -249,8 +249,13 @@ class UploadController extends Controller
             return ['name' => $originalName, 'error' => trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()])];
         }
 
-        if (! $this->contentValidator->isValidUpload($localPath, $extension)) {
-            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong extension')];
+        $rejection = $this->contentValidator->rejectionReason($localPath, $extension);
+        if ($rejection !== null) {
+            // A wrong extension and hidden script content are different
+            // problems for whoever is uploading; say which one it is.
+            $key = $rejection === FileContentValidator::REJECTED_CONTENT ? 'file_dangerous' : 'wrong extension';
+
+            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.'.$key)];
         }
 
         if ($this->exceedsTotalSize((int) filesize($localPath))) {

@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\DirectoryAttributes;
 use League\Flysystem\FileAttributes;
+use League\Flysystem\StorageAttributes;
+use League\Flysystem\SymbolicLinkEncountered;
 use OpenSID\LaravelFilemanager\Support\FilemanagerConfig;
 
 /**
@@ -38,6 +40,51 @@ class FilesystemManager
     public function disk(): Filesystem
     {
         return Storage::disk($this->config->disk());
+    }
+
+    /**
+     * @return list<StorageAttributes>
+     */
+    protected function listDirectory(Filesystem $disk, string $directory): array
+    {
+        try {
+            return iterator_to_array($disk->listContents($directory, false), false);
+        } catch (SymbolicLinkEncountered $e) {
+            // The local adapter refuses to list a folder that contains a
+            // symbolic link, which would make the whole folder unusable
+            // because of one link. List it again, leaving the links out.
+            if (config('filesystems.disks.'.$this->config->disk().'.driver') !== 'local') {
+                throw $e;
+            }
+
+            return $this->listLocalWithoutLinks($directory);
+        }
+    }
+
+    /**
+     * @return list<StorageAttributes>
+     */
+    protected function listLocalWithoutLinks(string $directory): array
+    {
+        $root = rtrim((string) config('filesystems.disks.'.$this->config->disk().'.root'), '/\\');
+        $directory = trim($directory, '/');
+        $base = $root.($directory === '' ? '' : '/'.$directory);
+        $items = [];
+
+        foreach (scandir($base) ?: [] as $name) {
+            $full = $base.'/'.$name;
+
+            if ($name === '.' || $name === '..' || is_link($full)) {
+                continue;
+            }
+
+            $path = $directory === '' ? $name : $directory.'/'.$name;
+            $items[] = is_dir($full)
+                ? new DirectoryAttributes($path, null, (int) filemtime($full))
+                : new FileAttributes($path, (int) filesize($full), null, (int) filemtime($full));
+        }
+
+        return $items;
     }
 
     public function thumbsDisk(): Filesystem
@@ -102,7 +149,7 @@ class FilesystemManager
             }
         }
 
-        $url = str_replace('/index.php', '', url($path));
+        $url = FilemanagerConfig::withoutIndexPhp(url($path));
 
         return config('filemanager.use_app_url') ? $this->withAppUrlOrigin($url) : $url;
     }
@@ -148,7 +195,7 @@ class FilesystemManager
         $entries = [];
         $allowedExtensions = $this->config->allowedExtensionsForType($type);
 
-        foreach ($disk->listContents($directory, false) as $item) {
+        foreach ($this->listDirectory($disk, $directory) as $item) {
             $path = $item->path();
             $name = basename($path);
 
@@ -443,6 +490,15 @@ HTACCESS;
         $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->delete($path));
 
         return $ok;
+    }
+
+    /**
+     * Removes the thumbnail of $path, e.g. when it is stale because the
+     * original changed and a new thumbnail could not be made.
+     */
+    public function deleteThumbnail(string $path): void
+    {
+        $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->delete($path));
     }
 
     public function deleteDirectory(string $path): bool
