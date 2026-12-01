@@ -58,6 +58,8 @@ jobs:
         env:
           COMPOSER_NO_SECURITY_BLOCKING: ${{ (matrix.laravel == '10.*' || matrix.laravel == '11.*') && '1' || '' }}
         run: |
+          # larastan 3 needs Laravel 11+; static analysis runs in the lint job.
+          if [ "${{ matrix.laravel }}" = "10.*" ]; then composer remove --dev larastan/larastan phpstan/phpstan phpstan/extension-installer phpstan/phpstan-deprecation-rules --no-interaction --no-update; fi
           composer require --dev "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
           composer update --${{ matrix.stability }} --prefer-dist --no-interaction --no-progress
 
