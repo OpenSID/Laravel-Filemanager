@@ -9,6 +9,7 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
+- CI menguji setiap versi Laravel yang didukung (10–13) lewat matriks, dan action GitHub di-pin ke SHA commit (#34).
 - Rute `upload` memakai method controller (`UploadController::handle`) alih-alih closure sehingga `route:cache` berfungsi; peringatan log saat `base_folder` dianggap seluruh disk; berkas temp `crop_image` selalu dibersihkan (#34).
 - Pratinjau PDF di grid sekarang opsional (`pdf_inline_preview`, mati bawaan) karena bertabrakan dengan aturan unduh PDF di `.htaccess`/Nginx (#34).
 - `composer.json` mendeklarasikan paket Illuminate yang dipakai (`auth`, `bus`, `cache`, `events`, `queue`, `session`, `translation`, `view`); berkas `LICENSE` ditambahkan; CI memakai `permissions: contents: read`; README menyebut Laravel 10–13 (#34).

@@ -145,6 +145,10 @@ class BackendResilienceTest extends TestCase
     #[Test]
     public function a_throwing_disk_in_execute_returns_200_with_a_generic_message_and_is_reported(): void
     {
+        if (! class_exists(Exceptions::class)) {
+            $this->markTestSkipped('The Exceptions facade needs Laravel 11+.');
+        }
+
         Exceptions::fake();
 
         $this->partialMock(FilesystemManager::class, function ($mock) {
@@ -162,6 +166,10 @@ class BackendResilienceTest extends TestCase
     #[Test]
     public function a_throwing_disk_in_upload_returns_a_per_file_error_not_a_500(): void
     {
+        if (! class_exists(Exceptions::class)) {
+            $this->markTestSkipped('The Exceptions facade needs Laravel 11+.');
+        }
+
         Exceptions::fake();
         config(['filemanager.extensions.image' => ['jpg']]);
 
