@@ -149,7 +149,7 @@ Logika non-sepele: `baseFolder()` menyelaraskan `base_folder` config dengan
 
 ### `Services\PathGuard` (statis)
 - `assertSafe($path)` — tolak `..`, `./`, null byte, karakter kontrol,
-  Windows ADS (`::$DATA`), path absolut Windows. Dicek juga terhadap hasil
+  Windows ADS (`::$DATA`, juga `:` pada nama berkas lewat `FilenameSanitizer`).\n  Awalan drive-letter (`C:/`) tidak ditolak oleh `PathGuard`, tetapi path tetap\n  harus berada di dalam `base_folder`. Dicek juga terhadap hasil
   `rawurldecode()` berulang (maks 10x) → `%2e%2e` tidak lolos.
 - `assertInsideBaseFolder($path, $base)` — pastikan masih di dalam
   `base_folder`.
@@ -396,7 +396,7 @@ menyeluruh RFM (dan siap patch ulang URL).
 | Validasi byte hanya di `finalize()` upload & crop | `create_file`/`save_text_file` hanya cek ekstensi teks | Cukup untuk saat ini (teks + `text_editing_enabled` default mati) |
 | Gambar disimpan apa adanya (tidak di-*re-encode*) | Payload polyglot/EXIF hanya dijaring regex, bukan dihancurkan | Opsi config untuk re-encode raster lewat GD saat unggah |
 | `permissions.access` default `null` (semua admin terautentikasi boleh browse+unduh seluruh disk) | Media bersama antar-modul; bukan bug, tapi integrator harus sadar | Set ke `'b'` bila butuh isolasi per-modul |
-| Chunk staging tidak dibersihkan otomatis kalau chunk terakhir tak pernah dikirim | Berkas ≤ `max_upload_size` per (folder,nama) menumpuk di `storage/app/filemanager-chunks/` | Command/schedule pembersih berkas staging tua |
+| Chunk staging tidak dibersihkan otomatis kalau chunk terakhir tak pernah dikirim | Berkas ≤ `max_upload_size` per (folder,nama) menumpuk di `storage/app/filemanager-chunks/` | Sudah ada `filemanager:prune-chunks` (jadwalkan lewat cron) dan batas `max_staging_files` |
 | `directoryStats()` / `humanFileSize()` iterasi `allFiles` | Lambat di direktori sangat besar pada disk remote | Cache, atau batasi kedalaman |
 | Field `version` di `composer.json` | Composer menyarankan pakai tag git saja | Hapus saat mulai rilis via tag Packagist |
 | `hidden_files` menyertakan `index.htm`/`index.html` | Berkas HTML sah bernama itu ikut tersembunyi | Terima (trade-off kecil) |

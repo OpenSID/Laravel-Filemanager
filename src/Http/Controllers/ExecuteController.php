@@ -500,6 +500,11 @@ class ExecuteController extends Controller
 
         PathGuard::assertInsideBaseFolder($targetPath, $this->config->baseFolder());
 
+        // Saving under a new name must not silently replace another file.
+        if ($targetPath !== $path && $this->files->exists($targetPath)) {
+            return $this->ok(trans('filemanager::filemanager.Rename_existing_file'));
+        }
+
         $tmp = tempnam(sys_get_temp_dir(), 'rfmCrop');
         file_put_contents($tmp, $decoded);
 
@@ -515,7 +520,7 @@ class ExecuteController extends Controller
         if (! $validator->isValidUpload($tmp, $targetExt)) {
             @unlink($tmp);
 
-            return $this->ok('File is dangerous');
+            return $this->ok(trans('filemanager::filemanager.file_dangerous'));
         }
 
         // max_total_size: an overwrite only adds the size difference.

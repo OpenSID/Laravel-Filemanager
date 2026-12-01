@@ -9,6 +9,8 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diperbaiki
 
+- `composer.json` mendeklarasikan paket Illuminate yang dipakai (`auth`, `bus`, `cache`, `events`, `queue`, `session`, `translation`, `view`); berkas `LICENSE` ditambahkan; CI memakai `permissions: contents: read`; README menyebut Laravel 10–13 (#34).
+- `package.json` kembali sama dengan versi aset yang benar-benar dikirim (jQuery 3.7.1, jQuery UI 1.13.3, Cropper.js 1.5.9) dan Dependabot tidak lagi mengusulkan versi mayor jQuery/Cropper yang tidak kompatibel; klaim di README dan `analisis.md` disesuaikan dengan kode (#34).
 - Unggahan berkas > 2 MB gagal (HTTP 413) di hosting dengan `post_max_size`/
   `upload_max_filesize` 2M: ukuran potongan uploader tetap 2 MiB, sehingga satu
   request (potongan + overhead multipart) melebihi batas PHP. Ukuran potongan
@@ -21,6 +23,12 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Keamanan
 
+- Aksi `copy_cut` dan `clear_clipboard` pada rute `ajax` hanya menerima POST (GET → 405) dan rute `ajax` kini kena throttle (#34).
+- Input bertipe array pada kunci string (`fldr[]`, `path[]`, `name[]`, dst.) diabaikan oleh middleware `DropNonScalarInput`, bukan lagi HTTP 500; elemen `files[a][b]` pada unggahan dilewati (#34).
+- `FilenameSanitizer`: UTF-8 rusak diperbaiki lebih dulu agar karakter kontrol/format (mis. RLO) tetap terbuang, tanda `:` dibuang, dan nama perangkat Windows (`con`, `nul`, `lptN`, ...) diawali `_` (#34).
+- `FileContentValidator`: berkas `.ico` wajib berheader ICONDIR (#34).
+- `crop_image` tidak lagi menimpa berkas lain saat disimpan dengan nama baru dan memakai pesan terjemahan untuk berkas berbahaya (#34).
+- `protectDirectory()` mencatat peringatan log bila gagal menulis `.htaccess`/`index.html` (#34).
 - Middleware `EnsureFilemanagerAccess` kini meneruskan konteks modul dari session ke gate `filemanager.access`, sehingga `permissions.access` benar-benar dievaluasi (#34).
 - Nama berkas/folder tersembunyi (`.htaccess`, `index.html`, dst.) dicocokkan tanpa membedakan huruf besar-kecil dan mengabaikan titik/spasi di ujung, agar tidak bisa dilewati di Windows/macOS (#34).
 - `create_folder`, `create_file`, dan tempel menolak folder tujuan yang belum ada, sehingga tidak ada folder perantara tanpa `.htaccess`/`index.html` (#34).

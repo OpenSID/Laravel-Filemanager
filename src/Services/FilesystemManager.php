@@ -3,6 +3,7 @@
 namespace OpenSID\LaravelFilemanager\Services;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\DirectoryAttributes;
 use League\Flysystem\FileAttributes;
@@ -352,8 +353,10 @@ HTACCESS;
 
             $this->putIfChanged($disk, $htaccessPath, $htaccessContent);
             $this->putIfChanged($disk, $indexPath, $indexContent);
-        } catch (\Throwable) {
-            // ignore if storage disk is remote/S3 or read-only
+        } catch (\Throwable $e) {
+            // Not fatal (remote/read-only disks), but the folder is left
+            // without its protective files, so leave a trace.
+            Log::warning('[filemanager] Gagal menulis .htaccess/index.html di "'.$path.'": '.$e->getMessage());
         }
     }
 

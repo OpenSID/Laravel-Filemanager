@@ -1,11 +1,11 @@
 {
     "name": "opensid-laravel-filemanager-assets",
     "private": true,
-    "description": "Manifes versi aset JS di resources/dist/js (tanpa build), dipantau Dependabot/npm audit.",
+    "description": "Manifes versi aset JS di resources/dist/js (tanpa build). Versi di sini HARUS sama dengan header berkas yang ada; naikkan manifes hanya bersama penggantian berkasnya (jQuery 4 dan Cropper 2 tidak kompatibel dengan kode bawaan).",
     "license": "GPL-3.0-or-later",
     "dependencies": {
-        "cropperjs": "2.3.1",
-        "jquery": "4.1.0",
-        "jquery-ui": "1.14.2"
+        "cropperjs": "1.5.9",
+        "jquery": "3.7.1",
+        "jquery-ui": "1.13.3"
     }
 }

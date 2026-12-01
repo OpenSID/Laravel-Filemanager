@@ -48,12 +48,24 @@ class AjaxController extends Controller
             'view' => $this->view($request),
             'filter' => $this->filter($request),
             'sort' => $this->sort($request),
-            'copy_cut' => $this->copyCut($request),
-            'clear_clipboard' => $this->clearClipboard(),
+            'copy_cut' => $this->postOnly($request, fn () => $this->copyCut($request)),
+            'clear_clipboard' => $this->postOnly($request, fn () => $this->clearClipboard()),
             'get_file' => $this->getFile($request),
             'new_file_form' => $this->newFileForm(),
             default => $this->ok(trans('filemanager::filemanager.no action passed')),
         };
+    }
+
+    /**
+     * Clipboard changes alter what a later paste moves, so a cross-site
+     * link (a top-level GET carries the session cookie) must not trigger
+     * them. The bundled JavaScript already uses POST, which CSRF covers.
+     */
+    protected function postOnly(Request $request, callable $action): Response
+    {
+        abort_unless($request->isMethod('POST'), 405);
+
+        return $action();
     }
 
     protected function view(Request $request): Response

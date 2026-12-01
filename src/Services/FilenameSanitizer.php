@@ -12,8 +12,12 @@ class FilenameSanitizer
 {
     public function sanitize(string $name, bool $isFolder = false): string
     {
+        // Invalid UTF-8 makes every /u pattern below return null and skip the
+        // control/format-character cleanup, so repair the encoding first.
+        $name = mb_scrub($name, 'UTF-8');
+
         // Strip null bytes, control characters, and Windows Alternate Data Streams
-        $name = str_replace(["\0", '%00', '::$DATA'], '', $name);
+        $name = str_replace(["\0", '%00', '::$DATA', ':'], '', $name);
         $name = preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? $name;
 
         // Invisible Unicode format characters (\p{Cf}) let a name display as
@@ -57,6 +61,11 @@ class FilenameSanitizer
         // neutralised by the "file" prefix above; for folders ".git"-style
         // names stay intact.
         $name = rtrim($name, " .\t\n\r\0\x0B");
+
+        // Windows reserves these device names (with or without extension).
+        if (preg_match('/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i', $name)) {
+            $name = '_'.$name;
+        }
 
         return $this->clampLength($name);
     }
