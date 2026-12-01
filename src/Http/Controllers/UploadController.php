@@ -172,6 +172,12 @@ class UploadController extends Controller
         $stagingPath = $this->stagingPath($request, $folder, $originalName);
         File::ensureDirectoryExists(dirname($stagingPath));
 
+        // Each new upload opens a staging file that is only validated at the
+        // end; cap how many may be open at once so they cannot fill the disk.
+        if ($start === 0 && ! is_file($stagingPath) && $this->stagingFileCount() >= $this->config->maxStagingFiles()) {
+            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.too_many_uploads')];
+        }
+
         // Chunks must arrive in order and be contiguous: the new chunk has
         // to start exactly where the staging file currently ends. This
         // stops a client from (a) piling far more bytes into staging than
@@ -181,9 +187,10 @@ class UploadController extends Controller
         clearstatcache(true, $stagingPath);
         $currentSize = ($start > 0 && is_file($stagingPath)) ? (int) filesize($stagingPath) : 0;
 
+        // A mismatch is rejected without touching the staging file: a
+        // duplicated or retried request must not destroy the progress of
+        // the upload that is actually in flight.
         if ($start !== $currentSize) {
-            @unlink($stagingPath);
-
             return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong path')];
         }
 
@@ -319,6 +326,11 @@ class UploadController extends Controller
      * append into (and corrupt or hijack) each other's staging file.
      * Leftovers from abandoned uploads are swept by filemanager:prune-chunks.
      */
+    protected function stagingFileCount(): int
+    {
+        return count(glob($this->config->chunkStagingDirectory().'/*') ?: []);
+    }
+
     protected function stagingPath(Request $request, string $folder, string $name): string
     {
         $sessionId = $request->hasSession() ? $request->session()->getId() : '';

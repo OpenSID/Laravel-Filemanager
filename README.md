@@ -349,7 +349,7 @@ Bila salah satu syarat tidak terpenuhi, gunakan penyalinan biasa (`vendor:publis
 |---|---|---|
 | `max_upload_size` | `8` (MB) | Batas per berkas — berlaku untuk unggah biasa, unggah *chunk*, dan `crop_image` (body base64). |
 | `max_total_size` | `false` | Batas total isi `base_folder` (MB). Dihitung dengan menelusuri seluruh pohon folder, aktifkan hanya bila ukurannya wajar. |
-| `max_image_pixels` | `25000000` | Gambar raster dengan lebar × tinggi melebihi angka ini ditolak saat unggah/crop dan tidak dibuatkan thumbnail (*image/decompression bomb*). |
+| `max_image_pixels` | `12000000` | Gambar raster dengan lebar × tinggi melebihi angka ini ditolak saat unggah/crop dan tidak dibuatkan thumbnail (*image/decompression bomb*). |
 | `max_batch_paths` | `200` | Jumlah maksimal `paths[]` per aksi `delete_files`. |
 | `throttle` | `'120,1'` | *Rate limit* rute `upload` & `execute` (`maksPermintaan,menit` per user). Satu *chunk* 2 MB = satu permintaan. `null` untuk mematikan. |
 | `chunk_ttl_minutes` | `60` | Umur staging *chunk* yang dianggap terbengkalai. |

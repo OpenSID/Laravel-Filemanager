@@ -153,6 +153,10 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.Empty_name'));
         }
 
+        if ($containingDir !== '' && ! $this->files->isDirectory($containingDir)) {
+            return $this->ok(trans('filemanager::filemanager.wrong path'));
+        }
+
         $newPath = $this->join($containingDir, $name);
 
         if (! $this->files->makeDirectory($newPath)) {
@@ -213,6 +217,10 @@ class ExecuteController extends Controller
             || $this->config->isHiddenExtension($extension)
         ) {
             return $this->ok(trans('filemanager::filemanager.Error_extension'));
+        }
+
+        if ($containingDir !== '' && ! $this->files->isDirectory($containingDir)) {
+            return $this->ok(trans('filemanager::filemanager.wrong path'));
         }
 
         $newPath = $this->join($containingDir, $name);
@@ -326,6 +334,12 @@ class ExecuteController extends Controller
             $this->clipboard->clear();
 
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
+        }
+
+        // The local driver creates missing parents on write, without the
+        // protective .htaccess/index.html that makeDirectory() stamps.
+        if ($destinationDir !== '' && ! $this->files->isDirectory($destinationDir)) {
+            return $this->ok(trans('filemanager::filemanager.wrong path'));
         }
 
         $newPath = $this->join($destinationDir, basename($sourcePath));
