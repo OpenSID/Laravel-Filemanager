@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\Log;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
 use OpenSID\LaravelFilemanager\Jobs\GenerateThumbnail;
 use OpenSID\LaravelFilemanager\Services\AuditLogger;
@@ -55,6 +56,15 @@ class UploadController extends Controller
         protected FilemanagerConfig $config,
         protected FileContentValidator $contentValidator,
     ) {}
+
+    /**
+     * Single entry point for the upload route (a controller method, unlike a
+     * closure, keeps the routes cacheable with route:cache).
+     */
+    public function handle(Request $request): JsonResponse
+    {
+        return $request->isMethod('GET') ? $this->index($request) : $this->store($request);
+    }
 
     public function index(Request $request): JsonResponse
     {
@@ -387,6 +397,8 @@ class UploadController extends Controller
         try {
             $lock->block(10);
         } catch (LockTimeoutException) {
+            Log::warning('[filemanager] Lock unggahan tidak didapat dalam 10 detik untuk "'.$path.'"; dilanjutkan tanpa lock.');
+
             return $callback();
         }
 

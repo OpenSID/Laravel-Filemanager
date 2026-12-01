@@ -2,6 +2,9 @@
 
 namespace OpenSID\LaravelFilemanager\Support;
 
+use Illuminate\Support\Facades\Log;
+use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
+
 class FilemanagerConfig
 {
     /**
@@ -61,6 +64,8 @@ class FilemanagerConfig
 
             // If the disk root already points to or ends with base_folder, relative baseFolder is disk root ('')
             if ($diskRoot !== '' && ($diskRoot === $baseFolder || str_ends_with($diskRoot, '/'.$baseFolder))) {
+                $this->warnBaseFolderWidened($baseFolder);
+
                 return '';
             }
 
@@ -78,6 +83,28 @@ class FilemanagerConfig
         }
 
         return $baseFolder;
+    }
+
+    /**
+     * base_folder that equals the end of the disk root is read as "the whole
+     * disk". That is intended for installs that repeat the root, but it is
+     * also what an operator who wanted a sub-folder of the same name gets, so
+     * say so once.
+     */
+    protected function warnBaseFolderWidened(string $baseFolder): void
+    {
+        static $warned = false;
+
+        if ($warned) {
+            return;
+        }
+
+        $warned = true;
+
+        try {
+            Log::warning('[filemanager] base_folder "'.$baseFolder.'" sama dengan akhiran root disk, sehingga dianggap seluruh disk. Bila yang dimaksud adalah sub-folder dengan nama itu, ubah root disk atau nama folder.');
+        } catch (\Throwable) {
+        }
     }
 
     /**
@@ -292,6 +319,72 @@ class FilemanagerConfig
         $normalize = static fn (string $path): string => rtrim(str_replace('\\', '/', (string) (realpath($path) ?: $path)), '/');
 
         return $normalize($root) === $normalize(base_path());
+    }
+
+    /**
+     * Rejects paths that pass through a hidden folder (.git, __MACOSX, ...)
+     * or that resolve, through a symbolic link, outside the base folder on a
+     * local disk. Hidden folders are not listed, so reaching one by typing
+     * its path must not work either.
+     *
+     * @throws UnsafePathException
+     */
+    public function assertAccessiblePath(string $path, bool $checkHiddenFolders = true): void
+    {
+        $path = trim($path, '/');
+
+        foreach ($checkHiddenFolders ? explode('/', $path) : [] as $segment) {
+            if ($segment !== '' && $this->isHiddenFolder($segment)) {
+                throw UnsafePathException::forPath($path);
+            }
+        }
+
+        if ($path !== '' && $this->escapesBaseThroughLink($path)) {
+            throw UnsafePathException::forPath($path);
+        }
+    }
+
+    protected function escapesBaseThroughLink(string $path): bool
+    {
+        if (config('filesystems.disks.'.$this->disk().'.driver') !== 'local') {
+            return false;
+        }
+
+        $root = (string) config('filesystems.disks.'.$this->disk().'.root', '');
+        if ($root === '') {
+            return false;
+        }
+
+        $base = realpath(rtrim($root, '/\\').'/'.$this->baseFolder());
+        if ($base === false) {
+            return false;
+        }
+
+        // Resolve the deepest part of the path that exists; a path that is
+        // still to be created is judged by its nearest existing parent.
+        $candidate = $path;
+        $real = false;
+        while ($candidate !== '' && $candidate !== '.') {
+            $real = realpath(rtrim($root, '/\\').'/'.$candidate);
+            if ($real !== false) {
+                break;
+            }
+            $candidate = dirname($candidate);
+        }
+
+        if ($real === false) {
+            return false;
+        }
+
+        $same = DIRECTORY_SEPARATOR === '\\' ? strcasecmp(...) : strcmp(...);
+
+        return $same($real, $base) !== 0
+            && $same(substr($real, 0, strlen($base) + 1), $base.DIRECTORY_SEPARATOR) !== 0;
+    }
+
+    public function maxTextEditBytes(): int
+    {
+        return max(1, (int) config('filemanager.max_text_edit_size_kb', 512)) * 1024;
     }
 
     public function isEditableTextExtension(string $extension): bool

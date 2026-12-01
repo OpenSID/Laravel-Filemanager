@@ -160,6 +160,7 @@ return [
     'max_size_reached' => 'The uploaded file exceeds the maximum allowed size of :size MB.',
     'max_total_size_reached' => 'The file manager storage is full (total limit :size MB).',
     'image_too_large' => 'Image dimensions are too large (maximum :pixels megapixels).',
+    'file_too_large_to_edit' => 'The text file is too large to edit.',
     'file_dangerous' => 'The file was rejected because it contains dangerous content.',
     'too_many_uploads' => 'Too many uploads are in progress. Please try again shortly.',
     'too_many_paths' => 'Too many files selected (maximum :max per action).',

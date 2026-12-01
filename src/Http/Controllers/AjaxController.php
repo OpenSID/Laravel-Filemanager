@@ -159,6 +159,7 @@ class AjaxController extends Controller
         try {
             PathGuard::assertSafe($path);
             PathGuard::assertInsideBaseFolder($path, $this->files->config()->baseFolder());
+            $this->files->config()->assertAccessiblePath($path);
         } catch (UnsafePathException) {
             return $this->ok(trans('filemanager::filemanager.wrong path'));
         }
@@ -173,6 +174,10 @@ class AjaxController extends Controller
             || ! $this->files->config()->isFileAccessible($name)
         ) {
             return $this->ok(trans('filemanager::filemanager.File_Open_Edit_Not_Allowed'));
+        }
+
+        if ($this->files->disk()->size($path) > $this->files->config()->maxTextEditBytes()) {
+            return $this->ok(trans('filemanager::filemanager.file_too_large_to_edit'));
         }
 
         $content = e($this->files->get($path));

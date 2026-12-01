@@ -2,7 +2,10 @@
 
 namespace OpenSID\LaravelFilemanager\Services;
 
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\DirectoryAttributes;
@@ -53,7 +56,7 @@ class FilesystemManager
      */
     public function url(string $path): string
     {
-        $rawUrl = $this->disk()->url($path);
+        $rawUrl = $this->disk()->url($this->encodeLocalUrlPath($path, $this->config->disk()));
 
         return $this->normalizeDiskUrl($rawUrl);
     }
@@ -64,9 +67,23 @@ class FilesystemManager
      */
     public function thumbUrl(string $path): string
     {
-        $rawUrl = $this->thumbsDisk()->url($path);
+        $rawUrl = $this->thumbsDisk()->url($this->encodeLocalUrlPath($path, $this->config->thumbsDisk()));
 
         return $this->normalizeDiskUrl($rawUrl);
+    }
+
+    /**
+     * The local driver appends the path to its base URL verbatim, so a name
+     * containing "?" or "%" would corrupt the link. Remote adapters encode
+     * on their own, so only local disks are pre-encoded.
+     */
+    protected function encodeLocalUrlPath(string $path, string $diskName): string
+    {
+        if (config('filesystems.disks.'.$diskName.'.driver') !== 'local') {
+            return $path;
+        }
+
+        return implode('/', array_map('rawurlencode', explode('/', $path)));
     }
 
     protected function normalizeDiskUrl(string $url): string
@@ -439,34 +456,70 @@ HTACCESS;
 
     public function move(string $from, string $to): bool
     {
-        if ($this->disk()->exists($to)) {
+        return $this->withTargetLock($to, function () use ($from, $to): bool {
+            if ($this->disk()->exists($to)) {
+                return false;
+            }
+
+            $ok = $this->disk()->move($from, $to);
+
+            $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->move($from, $to));
+
+            return $ok;
+        });
+    }
+
+    /**
+     * exists() followed by move()/copy() is check-then-act, and Flysystem
+     * overwrites silently, so two concurrent operations onto the same target
+     * are serialised per target path. A store without lock support runs the
+     * operation unlocked; a lock that cannot be obtained in time fails the
+     * operation rather than risk an overwrite.
+     *
+     * @param  callable(): bool  $operation
+     */
+    protected function withTargetLock(string $target, callable $operation): bool
+    {
+        $store = Cache::getStore();
+
+        if (! $store instanceof LockProvider) {
+            return $operation();
+        }
+
+        $lock = $store->lock('filemanager:target:'.sha1($this->config->disk().'|'.mb_strtolower(trim($target, '/'))), 30);
+
+        try {
+            $lock->block(10);
+        } catch (LockTimeoutException) {
             return false;
         }
 
-        $ok = $this->disk()->move($from, $to);
-
-        $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->move($from, $to));
-
-        return $ok;
+        try {
+            return $operation();
+        } finally {
+            $lock->release();
+        }
     }
 
     public function copy(string $from, string $to): bool
     {
-        if ($this->disk()->exists($to)) {
-            return false;
-        }
+        return $this->withTargetLock($to, function () use ($from, $to): bool {
+            if ($this->disk()->exists($to)) {
+                return false;
+            }
 
-        // Flysystem's copy() is file-only (the local adapter's PHP copy()
-        // fails on a directory), yet the UI offers copy/paste for folders.
-        if ($this->isDirectory($from)) {
-            return $this->copyDirectory($from, $to);
-        }
+            // Flysystem's copy() is file-only (the local adapter's PHP copy()
+            // fails on a directory), yet the UI offers copy/paste for folders.
+            if ($this->isDirectory($from)) {
+                return $this->copyDirectory($from, $to);
+            }
 
-        $ok = $this->disk()->copy($from, $to);
+            $ok = $this->disk()->copy($from, $to);
 
-        $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->copy($from, $to));
+            $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->copy($from, $to));
 
-        return $ok;
+            return $ok;
+        });
     }
 
     /**

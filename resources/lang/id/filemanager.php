@@ -160,6 +160,7 @@ return [
     'max_size_reached' => 'Ukuran berkas melebihi batas maksimal :size MB.',
     'max_total_size_reached' => 'Kapasitas penyimpanan filemanager penuh (batas total :size MB).',
     'image_too_large' => 'Dimensi gambar terlalu besar (maksimal :pixels megapiksel).',
+    'file_too_large_to_edit' => 'Berkas teks terlalu besar untuk disunting.',
     'file_dangerous' => 'Berkas ditolak karena berisi konten berbahaya.',
     'too_many_uploads' => 'Terlalu banyak unggahan yang sedang berlangsung. Coba lagi sebentar lagi.',
     'too_many_paths' => 'Terlalu banyak berkas dipilih (maksimal :max per aksi).',

@@ -75,7 +75,7 @@ class PathGuard
         }
 
         // Windows Alternate Data Streams (ADS)
-        if (str_contains($path, '::$DATA') || (str_contains($path, ':') && ! preg_match('/^[a-zA-Z]:[\\\\\/]/', $path))) {
+        if (str_contains($path, '::$DATA') || str_contains($path, ':')) {
             return false;
         }
 
