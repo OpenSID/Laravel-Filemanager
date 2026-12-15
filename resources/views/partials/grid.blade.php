@@ -10,7 +10,7 @@
     $thumbIndex = $filesManager->thumbnailIndex($subdir);
     $fmConfig = app(\OpenSID\LaravelFilemanager\Support\FilemanagerConfig::class);
     $textEditingEnabled = (bool) config('filemanager.text_editing_enabled');
-    $baseFolder = trim((string) config('filemanager.base_folder', ''), '/');
+    $baseFolder = $baseFolder ?? $fmConfig->baseFolder();
     $isAtBaseFolder = $subdir === '' || $subdir === $baseFolder;
     $parentDir = \Illuminate\Support\Str::beforeLast($subdir, '/') === $subdir ? $baseFolder : \Illuminate\Support\Str::beforeLast($subdir, '/');
     $knownIconExts = array_flip([
@@ -126,13 +126,13 @@
                             <div class="filetype {{ $entry['extension'] }}">{{ $entry['extension'] }}</div>
                         @endunless
                         <div class="img-container">
-                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}">
+                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}" loading="lazy">
                         </div>
                     </div>
                     <div class="img-precontainer-mini {{ $thumbUrl ? 'original-thumb' : '' }}">
                         <div class="filetype {{ $entry['extension'] }} {{ $thumbUrl ? 'hide' : '' }}">{{ $entry['extension'] }}</div>
                         <div class="img-container-mini">
-                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}">
+                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}" loading="lazy">
                         </div>
                     </div>
                     <div class="box">

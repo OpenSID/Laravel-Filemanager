@@ -69,6 +69,10 @@ return [
         'access' => null,
         'upload' => 'u',
         'delete' => 'h',
+        // Set true when 'access' is non-null to reject requests without a
+        // module context stamped by filemanager_authorize() instead of
+        // falling back to allow-all.
+        'require_context' => false,
     ],
 
     /*

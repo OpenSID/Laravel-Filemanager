@@ -12,6 +12,7 @@ use OpenSID\LaravelFilemanager\Services\ClipboardManager;
 use OpenSID\LaravelFilemanager\Services\FilesystemManager;
 use OpenSID\LaravelFilemanager\Services\PathGuard;
 use OpenSID\LaravelFilemanager\Support\FilemanagerConfig;
+use OpenSID\LaravelFilemanager\Support\ResolvesFilemanagerContext;
 
 /**
  * Replaces rfm/dialog.php: bootstraps view/sort/filter session state,
@@ -19,6 +20,8 @@ use OpenSID\LaravelFilemanager\Support\FilemanagerConfig;
  */
 class DialogController extends Controller
 {
+    use ResolvesFilemanagerContext;
+
     public function __construct(
         protected FilesystemManager $files,
         protected ClipboardManager $clipboard,
@@ -69,6 +72,7 @@ class DialogController extends Controller
         $crossdomain = (bool) $crossdomain;
 
         $response = response(view('filemanager::dialog', [
+            'baseFolder' => $this->files->config()->baseFolder(),
             'subdir' => $subdir,
             'breadcrumbs' => $this->breadcrumbs($subdir),
             'entries' => $entries,
@@ -88,8 +92,8 @@ class DialogController extends Controller
             'relativeUrl' => (bool) $relativeUrl,
             'linkParams' => $linkParams,
             'clipboardHasContent' => $this->clipboard->hasContent(),
-            'canUpload' => Gate::allows('filemanager.upload', $context),
-            'canDelete' => Gate::allows('filemanager.delete', $context),
+            'canUpload' => $this->filemanagerAllows('filemanager.upload'),
+            'canDelete' => $this->filemanagerAllows('filemanager.delete'),
             'apply' => $this->resolveApplyFunction($type, $fieldId, $multiple),
         ]));
 

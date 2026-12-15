@@ -5,7 +5,6 @@ namespace OpenSID\LaravelFilemanager\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Gate;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
 use OpenSID\LaravelFilemanager\Services\AuditLogger;
 use OpenSID\LaravelFilemanager\Services\ClipboardManager;
@@ -72,7 +71,7 @@ class ExecuteController extends Controller
 
     protected function deleteFile(Request $request): Response
     {
-        if (! Gate::allows('filemanager.delete', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.delete')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -92,7 +91,7 @@ class ExecuteController extends Controller
 
     protected function deleteFiles(Request $request): Response
     {
-        if (! Gate::allows('filemanager.delete', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.delete')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -123,7 +122,7 @@ class ExecuteController extends Controller
 
     protected function deleteFolder(Request $request): Response
     {
-        if (! Gate::allows('filemanager.delete', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.delete')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -142,7 +141,7 @@ class ExecuteController extends Controller
 
     protected function createFolder(Request $request): Response
     {
-        if (! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -170,7 +169,7 @@ class ExecuteController extends Controller
 
     protected function renameFolder(Request $request): Response
     {
-        if (! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -199,7 +198,7 @@ class ExecuteController extends Controller
 
     protected function createFile(Request $request): Response
     {
-        if (! config('filemanager.text_editing_enabled') || ! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! config('filemanager.text_editing_enabled') || ! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Open_Edit_Not_Allowed'));
         }
 
@@ -241,7 +240,7 @@ class ExecuteController extends Controller
 
     protected function renameFile(Request $request): Response
     {
-        if (! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -250,6 +249,10 @@ class ExecuteController extends Controller
 
         if ($name === '') {
             return $this->ok(trans('filemanager::filemanager.Empty_name'));
+        }
+
+        if (! $this->files->fileExists($path)) {
+            return $this->ok(trans('filemanager::filemanager.File_Not_Found'));
         }
 
         $extension = pathinfo($path, PATHINFO_EXTENSION);
@@ -279,7 +282,7 @@ class ExecuteController extends Controller
 
     protected function duplicateFile(Request $request): Response
     {
-        if (! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -288,6 +291,10 @@ class ExecuteController extends Controller
 
         if ($name === '') {
             return $this->ok(trans('filemanager::filemanager.Empty_name'));
+        }
+
+        if (! $this->files->fileExists($path)) {
+            return $this->ok(trans('filemanager::filemanager.File_Not_Found'));
         }
 
         $extension = pathinfo($path, PATHINFO_EXTENSION);
@@ -306,6 +313,10 @@ class ExecuteController extends Controller
         $newPath = $this->join(dirname($path), $newName);
         PathGuard::assertInsideBaseFolder($newPath, $this->config->baseFolder());
 
+        if ($this->exceedsTotalSize((int) $this->files->disk()->size($path))) {
+            return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+        }
+
         if (! $this->files->copy($path, $newPath)) {
             return $this->ok(trans('filemanager::filemanager.Rename_existing_file'));
         }
@@ -317,7 +328,7 @@ class ExecuteController extends Controller
 
     protected function pasteClipboard(Request $request): Response
     {
-        if (! Gate::allows('filemanager.delete', $this->filemanagerContext()) || ! $this->clipboard->hasContent()) {
+        if (! $this->filemanagerAllows('filemanager.delete') || ! $this->clipboard->hasContent()) {
             return $this->ok();
         }
 
@@ -362,6 +373,16 @@ class ExecuteController extends Controller
             return $this->ok();
         }
 
+        if ($action === 'copy') {
+            $incomingSize = $this->files->isDirectory($sourcePath)
+                ? $this->files->directoryStats($sourcePath)[0]
+                : (int) $this->files->disk()->size($sourcePath);
+
+            if ($this->exceedsTotalSize($incomingSize)) {
+                return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+            }
+        }
+
         $moved = $action === 'copy'
             ? $this->files->copy($sourcePath, $newPath)
             : $this->files->move($sourcePath, $newPath);
@@ -377,7 +398,7 @@ class ExecuteController extends Controller
 
     protected function saveTextFile(Request $request): Response
     {
-        if (! config('filemanager.text_editing_enabled') || ! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! config('filemanager.text_editing_enabled') || ! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Open_Edit_Not_Allowed'));
         }
 
@@ -444,7 +465,7 @@ class ExecuteController extends Controller
 
     protected function cropImage(Request $request): Response
     {
-        if (! Gate::allows('filemanager.upload', $this->filemanagerContext())) {
+        if (! $this->filemanagerAllows('filemanager.upload')) {
             return $this->ok(trans('filemanager::filemanager.File_Permission_Not_Allowed'));
         }
 
@@ -521,18 +542,17 @@ class ExecuteController extends Controller
         try {
 
             $validator = app(FileContentValidator::class);
-
-            if ($validator->exceedsPixelLimit($tmp)) {
-                @unlink($tmp);
-
-                return $this->ok(trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]));
-            }
-
             $targetExt = pathinfo($targetPath, PATHINFO_EXTENSION) ?: $extension;
-            if (! $validator->isValidUpload($tmp, $targetExt)) {
+            $rejection = $validator->rejectionReason($tmp, $targetExt);
+
+            if ($rejection !== null) {
                 @unlink($tmp);
 
-                return $this->ok(trans('filemanager::filemanager.file_dangerous'));
+                return $this->ok(match ($rejection) {
+                    FileContentValidator::REJECTED_DIMENSIONS => trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]),
+                    FileContentValidator::REJECTED_CONTENT => trans('filemanager::filemanager.file_dangerous'),
+                    default => trans('filemanager::filemanager.wrong extension'),
+                });
             }
 
             // max_total_size: an overwrite only adds the size difference.
@@ -548,7 +568,18 @@ class ExecuteController extends Controller
                 }
             }
 
-            $this->files->put($targetPath, $decoded);
+            $stream = fopen($tmp, 'rb');
+            try {
+                if ($stream !== false) {
+                    $this->files->disk()->put($targetPath, $stream);
+                } else {
+                    $this->files->put($targetPath, $decoded);
+                }
+            } finally {
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
+            }
             @unlink($tmp);
             $this->audit('crop_image', ['from' => $path, 'to' => $targetPath]);
 
@@ -575,6 +606,19 @@ class ExecuteController extends Controller
         }
 
         return $this->ok();
+    }
+
+    protected function exceedsTotalSize(int $incomingBytes): bool
+    {
+        $limit = $this->config->maxTotalSizeBytes();
+
+        if ($limit === false) {
+            return false;
+        }
+
+        [$used] = $this->files->directoryStats($this->config->baseFolder());
+
+        return $used + $incomingBytes > $limit;
     }
 
     /**
