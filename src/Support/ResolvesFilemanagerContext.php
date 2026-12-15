@@ -2,6 +2,9 @@
 
 namespace OpenSID\LaravelFilemanager\Support;
 
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Session;
 
 /**
@@ -15,5 +18,20 @@ trait ResolvesFilemanagerContext
     protected function filemanagerContext(): ?string
     {
         return Session::get('filemanager.context');
+    }
+
+    protected function filemanagerUser(): ?Authenticatable
+    {
+        return Auth::guard(config('filemanager.guard'))->user();
+    }
+
+    protected function filemanagerAllows(string $ability): bool
+    {
+        return Gate::forUser($this->filemanagerUser())->allows($ability, $this->filemanagerContext());
+    }
+
+    protected function filemanagerAuthorize(string $ability): void
+    {
+        Gate::forUser($this->filemanagerUser())->authorize($ability, $this->filemanagerContext());
     }
 }
