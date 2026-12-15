@@ -33,6 +33,9 @@ class FilesystemManager
 
     protected ?string $appHostMemo = null;
 
+    /** @var array<string, array{0: int, 1: int, 2: int}> */
+    protected array $directoryStatsMemo = [];
+
     public function __construct(?FilemanagerConfig $config = null)
     {
         $this->config = $config ?? new FilemanagerConfig;
@@ -297,6 +300,7 @@ class FilesystemManager
         }
 
         $ok = $this->disk()->makeDirectory($path);
+        $this->directoryStatsMemo = [];
 
         if ($ok) {
             $this->protectDirectory($path);
@@ -491,6 +495,7 @@ HTACCESS;
     public function deleteFile(string $path): bool
     {
         $ok = $this->disk()->delete($path);
+        $this->directoryStatsMemo = [];
 
         $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->delete($path));
 
@@ -509,6 +514,7 @@ HTACCESS;
     public function deleteDirectory(string $path): bool
     {
         $ok = $this->disk()->deleteDirectory($path);
+        $this->directoryStatsMemo = [];
 
         $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->deleteDirectory($path));
 
@@ -523,6 +529,7 @@ HTACCESS;
             }
 
             $ok = $this->disk()->move($from, $to);
+            $this->directoryStatsMemo = [];
 
             $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->move($from, $to));
 
@@ -576,6 +583,7 @@ HTACCESS;
             }
 
             $ok = $this->disk()->copy($from, $to);
+            $this->directoryStatsMemo = [];
 
             $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->copy($from, $to));
 
@@ -652,6 +660,8 @@ HTACCESS;
 
     public function put(string $path, string $contents): bool
     {
+        $this->directoryStatsMemo = [];
+
         return $this->disk()->put($path, $contents) !== false;
     }
 
@@ -670,6 +680,10 @@ HTACCESS;
     {
         $directory = trim($directory, '/');
 
+        if (isset($this->directoryStatsMemo[$directory])) {
+            return $this->directoryStatsMemo[$directory];
+        }
+
         // One recursive listing carries fileSize() for every entry — no
         // separate allFiles()/allDirectories() walks or size() per file.
         $totalSize = 0;
@@ -685,7 +699,7 @@ HTACCESS;
             }
         }
 
-        return [$totalSize, $fileCount, $folderCount];
+        return $this->directoryStatsMemo[$directory] = [$totalSize, $fileCount, $folderCount];
     }
 
     public function humanFileSize(int $bytes): string
