@@ -252,6 +252,10 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.Empty_name'));
         }
 
+        if (! $this->files->fileExists($path)) {
+            return $this->ok(trans('filemanager::filemanager.File_Not_Found'));
+        }
+
         $extension = pathinfo($path, PATHINFO_EXTENSION);
         $newName = $extension !== '' ? "{$name}.{$extension}" : $name;
         $targetExtension = pathinfo($newName, PATHINFO_EXTENSION);
@@ -290,6 +294,10 @@ class ExecuteController extends Controller
             return $this->ok(trans('filemanager::filemanager.Empty_name'));
         }
 
+        if (! $this->files->fileExists($path)) {
+            return $this->ok(trans('filemanager::filemanager.File_Not_Found'));
+        }
+
         $extension = pathinfo($path, PATHINFO_EXTENSION);
         $newName = $extension !== '' ? "{$name}.{$extension}" : $name;
         $targetExtension = pathinfo($newName, PATHINFO_EXTENSION);
@@ -305,6 +313,10 @@ class ExecuteController extends Controller
 
         $newPath = $this->join(dirname($path), $newName);
         PathGuard::assertInsideBaseFolder($newPath, $this->config->baseFolder());
+
+        if ($this->exceedsTotalSize((int) $this->files->disk()->size($path))) {
+            return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+        }
 
         if (! $this->files->copy($path, $newPath)) {
             return $this->ok(trans('filemanager::filemanager.Rename_existing_file'));
@@ -360,6 +372,16 @@ class ExecuteController extends Controller
             || str_starts_with($destinationTrimmed.'/', trim($sourcePath, '/').'/')
         ) {
             return $this->ok();
+        }
+
+        if ($action === 'copy') {
+            $incomingSize = $this->files->isDirectory($sourcePath)
+                ? $this->files->directoryStats($sourcePath)[0]
+                : (int) $this->files->disk()->size($sourcePath);
+
+            if ($this->exceedsTotalSize($incomingSize)) {
+                return $this->ok(trans('filemanager::filemanager.max_total_size_reached', ['size' => (int) config('filemanager.max_total_size')]));
+            }
         }
 
         $moved = $action === 'copy'
@@ -575,6 +597,19 @@ class ExecuteController extends Controller
         }
 
         return $this->ok();
+    }
+
+    protected function exceedsTotalSize(int $incomingBytes): bool
+    {
+        $limit = $this->config->maxTotalSizeBytes();
+
+        if ($limit === false) {
+            return false;
+        }
+
+        [$used] = $this->files->directoryStats($this->config->baseFolder());
+
+        return $used + $incomingBytes > $limit;
     }
 
     /**
