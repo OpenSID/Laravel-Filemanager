@@ -245,12 +245,12 @@ class UploadController extends Controller
         // place both the single-shot and chunked paths converge with the
         // full file on disk, so it's the only place content can actually
         // be verified against what the extension claims.
-        if ($this->thumbnails->isImage($originalName) && $this->contentValidator->exceedsPixelLimit($localPath)) {
-            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()])];
-        }
-
         $rejection = $this->contentValidator->rejectionReason($localPath, $extension);
         if ($rejection !== null) {
+            if ($rejection === FileContentValidator::REJECTED_DIMENSIONS) {
+                return ['name' => $originalName, 'error' => trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()])];
+            }
+
             // A wrong extension and hidden script content are different
             // problems for whoever is uploading; say which one it is.
             $key = $rejection === FileContentValidator::REJECTED_CONTENT ? 'file_dangerous' : 'wrong extension';

@@ -521,18 +521,17 @@ class ExecuteController extends Controller
         try {
 
             $validator = app(FileContentValidator::class);
-
-            if ($validator->exceedsPixelLimit($tmp)) {
-                @unlink($tmp);
-
-                return $this->ok(trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]));
-            }
-
             $targetExt = pathinfo($targetPath, PATHINFO_EXTENSION) ?: $extension;
-            if (! $validator->isValidUpload($tmp, $targetExt)) {
+            $rejection = $validator->rejectionReason($tmp, $targetExt);
+
+            if ($rejection !== null) {
                 @unlink($tmp);
 
-                return $this->ok(trans('filemanager::filemanager.file_dangerous'));
+                return $this->ok(match ($rejection) {
+                    FileContentValidator::REJECTED_DIMENSIONS => trans('filemanager::filemanager.image_too_large', ['pixels' => $this->config->maxImageMegapixelsLabel()]),
+                    FileContentValidator::REJECTED_CONTENT => trans('filemanager::filemanager.file_dangerous'),
+                    default => trans('filemanager::filemanager.wrong extension'),
+                });
             }
 
             // max_total_size: an overwrite only adds the size difference.
@@ -548,7 +547,18 @@ class ExecuteController extends Controller
                 }
             }
 
-            $this->files->put($targetPath, $decoded);
+            $stream = fopen($tmp, 'rb');
+            try {
+                if ($stream !== false) {
+                    $this->files->disk()->put($targetPath, $stream);
+                } else {
+                    $this->files->put($targetPath, $decoded);
+                }
+            } finally {
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
+            }
             @unlink($tmp);
             $this->audit('crop_image', ['from' => $path, 'to' => $targetPath]);
 

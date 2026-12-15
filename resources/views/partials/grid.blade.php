@@ -126,13 +126,13 @@
                             <div class="filetype {{ $entry['extension'] }}">{{ $entry['extension'] }}</div>
                         @endunless
                         <div class="img-container">
-                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}">
+                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}" loading="lazy">
                         </div>
                     </div>
                     <div class="img-precontainer-mini {{ $thumbUrl ? 'original-thumb' : '' }}">
                         <div class="filetype {{ $entry['extension'] }} {{ $thumbUrl ? 'hide' : '' }}">{{ $entry['extension'] }}</div>
                         <div class="img-container-mini">
-                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}">
+                            <img class="{{ $thumbUrl ? '' : 'icon' }}" src="{{ $imageSrc }}" data-src="{{ $imageSrc }}" loading="lazy">
                         </div>
                     </div>
                     <div class="box">
