@@ -2,9 +2,10 @@ name: Rilis Bulanan
 
 on:
   schedule:
-    # 16:00 UTC = 23:00 WIB pada tanggal 28-31 setiap bulan.
+    # 10:00 UTC = 17:00 WIB pada tanggal 28-31 setiap bulan. Jadwal GitHub bisa
+    # terlambat, jadi sisakan jarak yang cukup sebelum tanggal WIB berganti.
     # Langkah pemeriksaan tanggal memastikan rilis hanya berjalan di hari terakhir bulan berjalan.
-    - cron: '0 16 28-31 * *'
+    - cron: '0 10 28-31 * *'
   workflow_dispatch:
     inputs:
       bump:
@@ -132,8 +133,8 @@ jobs:
           repo = os.environ["REPO"]
 
           unreleased_pattern = re.compile(
-              r"(## \[Unreleased\]\s*\n)(.*?)(?=\n## \[|\n\[Unreleased\]:|\Z)",
-              re.DOTALL,
+              r"(## \[Unreleased\][ \t]*\n)(.*?)(?=^## \[|^\[Unreleased\]:|\Z)",
+              re.DOTALL | re.MULTILINE,
           )
           match = unreleased_pattern.search(content)
           if match:
@@ -142,7 +143,7 @@ jobs:
                   section = f"## [{next_ver}] - {release_date}\n\n{unreleased_body}\n"
               else:
                   section = f"## [{next_ver}] - {release_date}\n\n### Diubah\n\n- Rilis bulanan otomatis hingga {release_date}.\n"
-              replacement = f"## [Unreleased]\n\n{section}"
+              replacement = f"## [Unreleased]\n\n{section}\n"
               content = content[:match.start()] + replacement + content[match.end():]
 
           unreleased_link = f"[Unreleased]: https://github.com/{repo}/compare/{next_tag}...HEAD"
