@@ -5,12 +5,15 @@ namespace OpenSID\LaravelFilemanager\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Session;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
+use OpenSID\LaravelFilemanager\Jobs\GenerateThumbnail;
 use OpenSID\LaravelFilemanager\Services\ClipboardManager;
 use OpenSID\LaravelFilemanager\Services\FilesystemManager;
 use OpenSID\LaravelFilemanager\Services\PathGuard;
+use OpenSID\LaravelFilemanager\Services\ThumbnailGenerator;
 use OpenSID\LaravelFilemanager\Support\FilemanagerConfig;
 
 /**
@@ -23,6 +26,7 @@ class DialogController extends Controller
         protected FilesystemManager $files,
         protected ClipboardManager $clipboard,
         protected FilemanagerConfig $config,
+        protected ThumbnailGenerator $thumbnails,
     ) {}
 
     public function show(Request $request): Response
@@ -50,6 +54,7 @@ class DialogController extends Controller
 
         $entries = $this->files->list($subdir, $type);
         $entries = $this->sortEntries($entries, $sortBy, $descending);
+        $thumbIndex = $this->thumbnailsFor($subdir, $entries);
 
         // Carried on every in-dialog navigation link (folder/breadcrumb/sort/
         // refresh) so the picker stays configured for the calling context
@@ -72,6 +77,7 @@ class DialogController extends Controller
             'subdir' => $subdir,
             'breadcrumbs' => $this->breadcrumbs($subdir),
             'entries' => $entries,
+            'thumbIndex' => $thumbIndex,
             'viewType' => $viewType,
             'sortBy' => $sortBy,
             'descending' => $descending,
@@ -94,6 +100,59 @@ class DialogController extends Controller
         ]));
 
         return $this->withSecurityHeaders($response);
+    }
+
+    /**
+     * The folder's thumbnail index, after making up to config('filemanager.
+     * thumbnail_backfill_limit') missing ones, in display order. Images that
+     * did not arrive through the upload route (FTP, restore, other modules)
+     * have none yet; the rest follows on later listings.
+     *
+     * A marker is set before each attempt and removed only on success, so an
+     * image that cannot be thumbnailed (even one that crashes the request)
+     * is left alone for a day instead of using up the limit every time.
+     *
+     * @param  array<int, array<string, mixed>>  $entries
+     * @return array<string, true>
+     */
+    protected function thumbnailsFor(string $subdir, array $entries): array
+    {
+        $index = $this->files->thumbnailIndex($subdir);
+        $remaining = (int) config('filemanager.thumbnail_backfill_limit', 20);
+        $queue = config('filemanager.thumbnail_queue', false);
+
+        foreach ($entries as $entry) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $path = $entry['path'];
+
+            if ($entry['is_dir'] || isset($index[$path]) || ! $this->thumbnails->isImage($path)) {
+                continue;
+            }
+
+            $marker = 'filemanager:thumbnail:'.sha1(implode('|', [$this->config->disk(), $path, $entry['size'], $entry['date']]));
+
+            if (! Cache::add($marker, true, now()->addDay())) {
+                continue;
+            }
+
+            $remaining--;
+
+            if ($queue) {
+                $job = new GenerateThumbnail($this->config->disk(), $path, $this->config->thumbsDisk(), $path);
+                if (is_string($queue)) {
+                    $job->onQueue($queue);
+                }
+                dispatch($job);
+            } elseif ($this->thumbnails->make($this->config->disk(), $path, $this->config->thumbsDisk(), $path)) {
+                Cache::forget($marker);
+                $index[$path] = true;
+            }
+        }
+
+        return $index;
     }
 
     /**
