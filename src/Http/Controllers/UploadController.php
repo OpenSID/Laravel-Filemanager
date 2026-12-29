@@ -11,7 +11,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
 use OpenSID\LaravelFilemanager\Exceptions\UnsafePathException;
@@ -73,7 +72,7 @@ class UploadController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        Gate::authorize('filemanager.upload', $this->filemanagerContext());
+        $this->filemanagerAuthorize('filemanager.upload');
 
         try {
             $folder = trim(str_replace('\\', '/', (string) $request->input('fldr', '')), '/');
@@ -153,6 +152,10 @@ class UploadController extends Controller
             return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong extension')];
         }
 
+        if ($request->hasHeader('Content-Range') && $this->parseContentRange($request) === null) {
+            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong path')];
+        }
+
         $range = $this->parseContentRange($request);
 
         if ($range === null) {
@@ -183,43 +186,55 @@ class UploadController extends Controller
         $stagingPath = $this->stagingPath($request, $folder, $originalName);
         File::ensureDirectoryExists(dirname($stagingPath));
 
-        // Each new upload opens a staging file that is only validated at the
-        // end; cap how many may be open at once so they cannot fill the disk.
-        if ($start === 0 && ! is_file($stagingPath) && $this->stagingFileCount() >= $this->config->maxStagingFiles()) {
-            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.too_many_uploads')];
-        }
+        $stagingError = $this->withPathLock('chunk:'.$stagingPath, function () use ($file, $stagingPath, $originalName, $start, $total): ?array {
+            // Each new upload opens a staging file that is only validated at the
+            // end; cap how many may be open at once so they cannot fill the disk.
+            if ($start === 0 && ! is_file($stagingPath) && $this->stagingFileCount() >= $this->config->maxStagingFiles()) {
+                return ['name' => $originalName, 'error' => trans('filemanager::filemanager.too_many_uploads')];
+            }
 
-        // Chunks must arrive in order and be contiguous: the new chunk has
-        // to start exactly where the staging file currently ends. This
-        // stops a client from (a) piling far more bytes into staging than
-        // `total` claims — an 8 MB "total" streamed as 50×8 MB chunks would
-        // otherwise fill the disk — and (b) rewinding/overlapping an
-        // already-validated region.
-        clearstatcache(true, $stagingPath);
-        $currentSize = ($start > 0 && is_file($stagingPath)) ? (int) filesize($stagingPath) : 0;
+            // Chunks must arrive in order and be contiguous: the new chunk has
+            // to start exactly where the staging file currently ends. This
+            // stops a client from (a) piling far more bytes into staging than
+            // `total` claims — an 8 MB "total" streamed as 50×8 MB chunks would
+            // otherwise fill the disk — and (b) rewinding/overlapping an
+            // already-validated region.
+            clearstatcache(true, $stagingPath);
+            $currentSize = ($start > 0 && is_file($stagingPath)) ? (int) filesize($stagingPath) : 0;
 
-        // A mismatch is rejected without touching the staging file: a
-        // duplicated or retried request must not destroy the progress of
-        // the upload that is actually in flight.
-        if ($start !== $currentSize) {
-            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong path')];
-        }
+            // A mismatch is rejected without touching the staging file: a
+            // duplicated or retried request must not destroy the progress of
+            // the upload that is actually in flight.
+            if ($start !== $currentSize) {
+                return ['name' => $originalName, 'error' => trans('filemanager::filemanager.wrong path')];
+            }
 
-        // Stream the chunk onto the staging file instead of loading it into
-        // memory with file_get_contents().
-        $chunk = fopen($stagingPath, $start === 0 ? 'wb' : 'ab');
-        $incoming = fopen($file->getRealPath(), 'rb');
-        if ($incoming !== false) {
-            stream_copy_to_stream($incoming, $chunk);
-            fclose($incoming);
-        }
-        fclose($chunk);
+            // Stream the chunk onto the staging file instead of loading it into
+            // memory with file_get_contents().
+            $chunk = @fopen($stagingPath, $start === 0 ? 'wb' : 'ab');
+            if ($chunk === false) {
+                return ['name' => $originalName, 'error' => trans('filemanager::filemanager.storage_error')];
+            }
 
-        clearstatcache(true, $stagingPath);
-        if (filesize($stagingPath) > min($total, $this->config->maxUploadSizeBytes())) {
-            @unlink($stagingPath);
+            $incoming = fopen($file->getRealPath(), 'rb');
+            if ($incoming !== false) {
+                stream_copy_to_stream($incoming, $chunk);
+                fclose($incoming);
+            }
+            fclose($chunk);
 
-            return ['name' => $originalName, 'error' => trans('filemanager::filemanager.max_size_reached', ['size' => $this->config->maxUploadSizeMb()])];
+            clearstatcache(true, $stagingPath);
+            if (filesize($stagingPath) > min($total, $this->config->maxUploadSizeBytes())) {
+                @unlink($stagingPath);
+
+                return ['name' => $originalName, 'error' => trans('filemanager::filemanager.max_size_reached', ['size' => $this->config->maxUploadSizeMb()])];
+            }
+
+            return null;
+        });
+
+        if ($stagingError !== null) {
+            return $stagingError;
         }
 
         if ($end + 1 < $total) {
@@ -333,7 +348,15 @@ class UploadController extends Controller
             return null;
         }
 
-        return [(int) $matches[1], (int) $matches[2], (int) $matches[3]];
+        $start = (int) $matches[1];
+        $end = (int) $matches[2];
+        $total = (int) $matches[3];
+
+        if ($total <= 0 || $start > $end || $end >= $total) {
+            return null;
+        }
+
+        return [$start, $end, $total];
     }
 
     /**
@@ -350,7 +373,7 @@ class UploadController extends Controller
     protected function stagingPath(Request $request, string $folder, string $name): string
     {
         $sessionId = $request->hasSession() ? $request->session()->getId() : '';
-        $userId = (string) ($request->user()?->getAuthIdentifier() ?? '');
+        $userId = (string) ($this->filemanagerUser()?->getAuthIdentifier() ?? '');
 
         return $this->config->chunkStagingDirectory().'/'.sha1($sessionId.'|'.$userId.'|'.$folder.'|'.$name);
     }
