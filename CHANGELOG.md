@@ -7,8 +7,15 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- Opsi `permissions.require_context` (bawaan `false`). Set `true` bersama `permissions.access` untuk menolak request tanpa konteks modul; tanpa opsi ini request tersebut tetap diizinkan.
+- Opsi `max_staging_files_per_user` (bawaan `20`): batas unggahan *chunk* yang belum selesai per user.
+
 ### Diperbaiki
 
+- Kuota `max_total_size` kini juga berlaku saat menduplikasi dan menyalin berkas atau folder.
+- Isi gambar harus sesuai dengan ekstensinya (mis. PNG bernama `.jpg` ditolak).
 - Gambar tanpa thumbnail (disalin lewat FTP, restore, atau modul lain) dibuatkan thumbnail saat foldernya dibuka, dibatasi `thumbnail_backfill_limit` per pembukaan.
 
 ## [1.1.1] - 2026-12-01

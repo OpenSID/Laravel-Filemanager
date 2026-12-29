@@ -186,10 +186,16 @@ class UploadController extends Controller
         $stagingPath = $this->stagingPath($request, $folder, $originalName);
         File::ensureDirectoryExists(dirname($stagingPath));
 
-        $stagingError = $this->withPathLock('chunk:'.$stagingPath, function () use ($file, $stagingPath, $originalName, $start, $total): ?array {
+        $ownerPrefix = $this->stagingOwnerPrefix($request);
+
+        $stagingError = $this->withPathLock('chunk:'.$stagingPath, function () use ($file, $stagingPath, $ownerPrefix, $originalName, $start, $total): ?array {
             // Each new upload opens a staging file that is only validated at the
             // end; cap how many may be open at once so they cannot fill the disk.
-            if ($start === 0 && ! is_file($stagingPath) && $this->stagingFileCount() >= $this->config->maxStagingFiles()) {
+            // The per-user cap keeps one account from taking the whole
+            // global allowance.
+            if ($start === 0 && ! is_file($stagingPath)
+                && ($this->stagingFileCount($ownerPrefix) >= $this->config->maxStagingFilesPerUser()
+                    || $this->stagingFileCount() >= $this->config->maxStagingFiles())) {
                 return ['name' => $originalName, 'error' => trans('filemanager::filemanager.too_many_uploads')];
             }
 
@@ -360,23 +366,36 @@ class UploadController extends Controller
         return [$start, $end, $total];
     }
 
+    protected function stagingFileCount(string $prefix = ''): int
+    {
+        return count(glob($this->config->chunkStagingDirectory().'/'.$prefix.'*') ?: []);
+    }
+
+    /**
+     * Identifies the uploader across sessions, so logging in again does not
+     * reset the per-user cap; the session is used only when there is no user.
+     */
+    protected function stagingOwnerPrefix(Request $request): string
+    {
+        $userId = (string) ($this->filemanagerUser()?->getAuthIdentifier() ?? '');
+        $sessionId = $request->hasSession() ? $request->session()->getId() : '';
+
+        return sha1($userId !== '' ? 'user|'.$userId : 'session|'.$sessionId).'-';
+    }
+
     /**
      * Keyed by session + user as well as folder+name: two operators
      * uploading "foto.jpg" into the same folder at the same time must not
      * append into (and corrupt or hijack) each other's staging file.
      * Leftovers from abandoned uploads are swept by filemanager:prune-chunks.
      */
-    protected function stagingFileCount(): int
-    {
-        return count(glob($this->config->chunkStagingDirectory().'/*') ?: []);
-    }
-
     protected function stagingPath(Request $request, string $folder, string $name): string
     {
         $sessionId = $request->hasSession() ? $request->session()->getId() : '';
         $userId = (string) ($this->filemanagerUser()?->getAuthIdentifier() ?? '');
 
-        return $this->config->chunkStagingDirectory().'/'.sha1($sessionId.'|'.$userId.'|'.$folder.'|'.$name);
+        return $this->config->chunkStagingDirectory().'/'.$this->stagingOwnerPrefix($request)
+            .sha1($sessionId.'|'.$userId.'|'.$folder.'|'.$name);
     }
 
     /**

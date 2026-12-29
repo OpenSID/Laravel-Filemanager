@@ -93,7 +93,7 @@ class LaravelFilemanagerServiceProvider extends PackageServiceProvider
      */
     protected function registerDefaultGates(): void
     {
-        Gate::define('filemanager.access', fn ($user = null, ?string $context = null) => $this->checkConfiguredAbility('access', $context, allowNullContext: true));
+        Gate::define('filemanager.access', fn ($user = null, ?string $context = null) => $this->checkConfiguredAbility('access', $context, allowNullContext: ! (bool) config('filemanager.permissions.require_context', false)));
         Gate::define('filemanager.upload', fn ($user = null, ?string $context = null) => $this->checkConfiguredAbility('upload', $context));
         Gate::define('filemanager.delete', fn ($user = null, ?string $context = null) => $this->checkConfiguredAbility('delete', $context));
     }

@@ -513,6 +513,11 @@ class FilemanagerConfig
         return max(1, (int) config('filemanager.max_staging_files', 100));
     }
 
+    public function maxStagingFilesPerUser(): int
+    {
+        return max(1, (int) config('filemanager.max_staging_files_per_user', 20));
+    }
+
     public function maxBatchPaths(): int
     {
         return max(1, (int) config('filemanager.max_batch_paths', 200));

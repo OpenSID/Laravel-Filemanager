@@ -69,6 +69,10 @@ return [
         'access' => null,
         'upload' => 'u',
         'delete' => 'h',
+        // Set true when 'access' is non-null to reject requests without a
+        // module context stamped by filemanager_authorize() instead of
+        // falling back to allow-all.
+        'require_context' => false,
     ],
 
     /*
@@ -204,6 +208,10 @@ return [
     // once across all users; further uploads are refused until they finish
     // or filemanager:prune-chunks removes the stale ones.
     'max_staging_files' => 100,
+
+    // The same limit for a single user, so one account cannot use up
+    // max_staging_files and block chunked uploads for everyone else.
+    'max_staging_files_per_user' => 20,
 
     // Abandoned chunk-upload staging files (storage/app/filemanager-chunks)
     // older than this are removed by the hourly filemanager:prune-chunks.

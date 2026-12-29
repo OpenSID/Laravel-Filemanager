@@ -120,6 +120,17 @@ class FileContentValidator
 
     public const REJECTED_DIMENSIONS = 'dimensions';
 
+    /** @var array<string, list<int>> */
+    protected const IMAGE_TYPES = [
+        'jpg' => [IMAGETYPE_JPEG],
+        'jpeg' => [IMAGETYPE_JPEG],
+        'png' => [IMAGETYPE_PNG],
+        'gif' => [IMAGETYPE_GIF],
+        'bmp' => [IMAGETYPE_BMP],
+        'webp' => [IMAGETYPE_WEBP],
+        'ico' => [IMAGETYPE_ICO],
+    ];
+
     public function isValidUpload(string $localPath, string $extension): bool
     {
         return $this->rejectionReason($localPath, $extension) === null;
@@ -140,7 +151,8 @@ class FileContentValidator
 
         if (in_array($extension, config('filemanager.extensions.image', []), true)) {
             // getimagesize() has no reliable .ico decoder across PHP builds;
-            // every other raster type must parse as an image.
+            // every other raster type must parse as an image and match its
+            // claimed format.
             if ($extension === 'ico') {
                 if (! $this->hasIcoSignature($localPath)) {
                     return self::REJECTED_SIGNATURE;
@@ -149,6 +161,11 @@ class FileContentValidator
                 $size = @getimagesize($localPath);
 
                 if ($size === false) {
+                    return self::REJECTED_SIGNATURE;
+                }
+
+                $expectedTypes = self::IMAGE_TYPES[$extension] ?? null;
+                if ($expectedTypes !== null && ! in_array($size[2], $expectedTypes, true)) {
                     return self::REJECTED_SIGNATURE;
                 }
 

@@ -357,6 +357,8 @@ Bila salah satu syarat tidak terpenuhi, gunakan penyalinan biasa (`vendor:publis
 | `max_batch_paths` | `200` | Jumlah maksimal `paths[]` per aksi `delete_files`. |
 | `throttle` | `'120,1'` | *Rate limit* rute `upload` & `execute` (`maksPermintaan,menit` per user). Satu *chunk* 2 MB = satu permintaan. `null` untuk mematikan. |
 | `chunk_ttl_minutes` | `60` | Umur staging *chunk* yang dianggap terbengkalai. |
+| `max_staging_files` | `100` | Jumlah maksimal unggahan *chunk* yang belum selesai, untuk semua user. |
+| `max_staging_files_per_user` | `20` | Batas yang sama untuk satu user, agar satu akun tidak menghabiskan jatah bersama. |
 
 Berkas staging unggahan *chunk* (`storage/app/filemanager-chunks`) diikat ke session + user, dan sisa unggahan yang tidak selesai dihapus oleh `php artisan filemanager:prune-chunks` yang dijadwalkan **setiap jam** lewat scheduler Laravel. Bila host tidak menjalankan `schedule:run`, pasang cron langsung:
 
@@ -367,6 +369,7 @@ Berkas staging unggahan *chunk* (`storage/app/filemanager-chunks`) diikat ke ses
 ### 11. Hak akses & konteks modul
 
 - `permissions.access => null` (bawaan, demi kompatibilitas) berarti **semua user terautentikasi** — peran apa pun — bisa membuka dialog dan menelusuri/mengunduh seluruh isi disk. Disarankan `'access' => 'b'` agar membutuhkan hak baca pada modul yang di-*stamp* lewat `filemanager_authorize()`.
+- Menyetel `access` saja belum menutup akses: request tanpa slug modul (mis. membuka `/filemanager` langsung pada session baru) tetap diizinkan. Set juga `'permissions.require_context' => true` agar request seperti itu ditolak; pastikan setiap halaman yang membuka filemanager memanggil `filemanager_authorize()` lebih dulu.
 - Konteks modul **bukan batas keamanan**: disimpan di satu kunci session (`filemanager.context`) yang ditimpa halaman terakhir yang memanggil `filemanager_authorize()` — dengan dua tab terbuka, dialog di tab A berjalan dengan konteks modul tab B. Semua modul juga berbagi satu disk/`base_folder`, jadi hak per modul hanya membatasi **aksi**, bukan berkas yang terlihat. Butuh isolasi sungguhan? Pakai disk/`base_folder` terpisah per peran.
 
 ### 12. PHP `short_open_tag` & pemisahan eksekusi
