@@ -118,6 +118,8 @@ class FileContentValidator
 
     public const REJECTED_CONTENT = 'content';
 
+    public const REJECTED_DIMENSIONS = 'dimensions';
+
     public function isValidUpload(string $localPath, string $extension): bool
     {
         return $this->rejectionReason($localPath, $extension) === null;
@@ -143,8 +145,17 @@ class FileContentValidator
                 if (! $this->hasIcoSignature($localPath)) {
                     return self::REJECTED_SIGNATURE;
                 }
-            } elseif (@getimagesize($localPath) === false || $this->exceedsPixelLimit($localPath)) {
-                return self::REJECTED_SIGNATURE;
+            } else {
+                $size = @getimagesize($localPath);
+
+                if ($size === false) {
+                    return self::REJECTED_SIGNATURE;
+                }
+
+                $limit = (new FilemanagerConfig)->maxImagePixels();
+                if ($limit > 0 && (int) $size[0] * (int) $size[1] > $limit) {
+                    return self::REJECTED_DIMENSIONS;
+                }
             }
 
             return $this->isFreeOfEmbeddedScript($localPath) ? null : self::REJECTED_CONTENT;
