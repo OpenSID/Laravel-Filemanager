@@ -3,6 +3,7 @@
 namespace OpenSID\LaravelFilemanager\Tests\Feature;
 
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use OpenSID\LaravelFilemanager\Services\FileContentValidator;
 use OpenSID\LaravelFilemanager\Services\FilesystemManager;
@@ -38,6 +39,24 @@ class Issue47PerformanceTest extends TestCase
         $files->deleteFile('a.txt');
         $third = $files->directoryStats('');
         $this->assertSame([6, 1, 0], $third);
+    }
+
+    #[Test]
+    public function multi_file_upload_cannot_exceed_total_size(): void
+    {
+        $this->allowAllFilemanagerAbilities();
+        config(['filemanager.max_total_size' => 1]); // 1 MB
+
+        $png = UploadedFile::fake()->image('x.png', 10, 10)->getContent().str_repeat("\0", 700 * 1024);
+
+        $response = $this->post(route('filemanager.upload'), ['fldr' => '', 'files' => [
+            UploadedFile::fake()->createWithContent('a.png', $png),
+            UploadedFile::fake()->createWithContent('b.png', $png),
+        ]]);
+
+        $response->assertOk();
+        Storage::disk('filemanager')->assertExists('a.png');
+        Storage::disk('filemanager')->assertMissing('b.png');
     }
 
     #[Test]

@@ -554,6 +554,7 @@ class ExecuteController extends Controller
             try {
                 if ($stream !== false) {
                     $this->files->disk()->put($targetPath, $stream);
+                    $this->files->forgetDirectoryStats();
                 } else {
                     $this->files->put($targetPath, $decoded);
                 }

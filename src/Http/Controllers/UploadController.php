@@ -293,6 +293,7 @@ class UploadController extends Controller
             if (is_resource($stream)) {
                 fclose($stream);
             }
+            $this->files->forgetDirectoryStats();
 
             return $path;
         });

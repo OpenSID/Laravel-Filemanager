@@ -300,7 +300,7 @@ class FilesystemManager
         }
 
         $ok = $this->disk()->makeDirectory($path);
-        $this->directoryStatsMemo = [];
+        $this->forgetDirectoryStats();
 
         if ($ok) {
             $this->protectDirectory($path);
@@ -495,7 +495,7 @@ HTACCESS;
     public function deleteFile(string $path): bool
     {
         $ok = $this->disk()->delete($path);
-        $this->directoryStatsMemo = [];
+        $this->forgetDirectoryStats();
 
         $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->delete($path));
 
@@ -514,7 +514,7 @@ HTACCESS;
     public function deleteDirectory(string $path): bool
     {
         $ok = $this->disk()->deleteDirectory($path);
-        $this->directoryStatsMemo = [];
+        $this->forgetDirectoryStats();
 
         $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->deleteDirectory($path));
 
@@ -529,7 +529,7 @@ HTACCESS;
             }
 
             $ok = $this->disk()->move($from, $to);
-            $this->directoryStatsMemo = [];
+            $this->forgetDirectoryStats();
 
             $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->move($from, $to));
 
@@ -579,11 +579,14 @@ HTACCESS;
             // Flysystem's copy() is file-only (the local adapter's PHP copy()
             // fails on a directory), yet the UI offers copy/paste for folders.
             if ($this->isDirectory($from)) {
-                return $this->copyDirectory($from, $to);
+                $ok = $this->copyDirectory($from, $to);
+                $this->forgetDirectoryStats();
+
+                return $ok;
             }
 
             $ok = $this->disk()->copy($from, $to);
-            $this->directoryStatsMemo = [];
+            $this->forgetDirectoryStats();
 
             $this->mirrorOnThumbs(fn (Filesystem $thumbs) => $thumbs->copy($from, $to));
 
@@ -660,7 +663,7 @@ HTACCESS;
 
     public function put(string $path, string $contents): bool
     {
-        $this->directoryStatsMemo = [];
+        $this->forgetDirectoryStats();
 
         return $this->disk()->put($path, $contents) !== false;
     }
@@ -668,6 +671,15 @@ HTACCESS;
     public function get(string $path): string
     {
         return $this->disk()->get($path);
+    }
+
+    /**
+     * Drops the memoized directoryStats(). Call it after writing to disk()
+     * directly, or a later quota check in the same request sees stale totals.
+     */
+    public function forgetDirectoryStats(): void
+    {
+        $this->directoryStatsMemo = [];
     }
 
     /**
