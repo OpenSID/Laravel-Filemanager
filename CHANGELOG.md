@@ -7,6 +7,10 @@ dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Diperbaiki
+
+- Gambar tanpa thumbnail (disalin lewat FTP, restore, atau modul lain) dibuatkan thumbnail saat foldernya dibuka, dibatasi `thumbnail_backfill_limit` per pembukaan.
+
 ## [1.1.1] - 2026-12-01
 
 ### Ditambahkan
