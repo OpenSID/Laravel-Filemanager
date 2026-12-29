@@ -118,6 +118,8 @@ class FileContentValidator
 
     public const REJECTED_CONTENT = 'content';
 
+    public const REJECTED_DIMENSIONS = 'dimensions';
+
     /** @var array<string, list<int>> */
     protected const IMAGE_TYPES = [
         'jpg' => [IMAGETYPE_JPEG],
@@ -167,8 +169,9 @@ class FileContentValidator
                     return self::REJECTED_SIGNATURE;
                 }
 
-                if ($this->exceedsPixelLimit($localPath)) {
-                    return self::REJECTED_SIGNATURE;
+                $limit = (new FilemanagerConfig)->maxImagePixels();
+                if ($limit > 0 && (int) $size[0] * (int) $size[1] > $limit) {
+                    return self::REJECTED_DIMENSIONS;
                 }
             }
 
