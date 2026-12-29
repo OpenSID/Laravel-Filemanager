@@ -7,10 +7,11 @@
     $iconTheme = config('filemanager.icon_theme', 'ico');
     // One listing of the thumbs folder instead of exists() per image (N+1
     // round-trips on S3/FTP/SFTP).
-    $thumbIndex = $filesManager->thumbnailIndex($subdir);
+    // The dialog passes it in; views published by a host may not.
+    $thumbIndex ??= $filesManager->thumbnailIndex($subdir);
     $fmConfig = app(\OpenSID\LaravelFilemanager\Support\FilemanagerConfig::class);
     $textEditingEnabled = (bool) config('filemanager.text_editing_enabled');
-    $baseFolder = trim((string) config('filemanager.base_folder', ''), '/');
+    $baseFolder = $baseFolder ?? $fmConfig->baseFolder();
     $isAtBaseFolder = $subdir === '' || $subdir === $baseFolder;
     $parentDir = \Illuminate\Support\Str::beforeLast($subdir, '/') === $subdir ? $baseFolder : \Illuminate\Support\Str::beforeLast($subdir, '/');
     $knownIconExts = array_flip([

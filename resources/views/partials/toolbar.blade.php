@@ -74,7 +74,7 @@
 <div class="row-fluid">
     <div class="breadcrumb-container">
         <ul class="breadcrumb">
-            <li class="bc-item"><a href="?{{ http_build_query($linkParams + ['fldr' => trim((string) config('filemanager.base_folder', ''), '/')]) }}" class="bc-link"><i class="icon-home"></i></a></li>
+            <li class="bc-item"><a href="?{{ http_build_query($linkParams + ['fldr' => $baseFolder ?? app(\OpenSID\LaravelFilemanager\Support\FilemanagerConfig::class)->baseFolder()]) }}" class="bc-link"><i class="icon-home"></i></a></li>
             <li class="bc-divider"><span class="divider">/</span></li>
             @foreach ($breadcrumbs as $crumb)
                 @if (! $loop->last)

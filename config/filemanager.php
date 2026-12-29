@@ -265,6 +265,11 @@ return [
     'thumbnail_width' => 122,
     'thumbnail_height' => 91,
 
+    // Images without a thumbnail (copied by FTP, restored, written by other
+    // code) get one while their folder is listed, at most this many per
+    // listing. 0 disables.
+    'thumbnail_backfill_limit' => 20,
+
     // Generate upload thumbnails on the queue instead of inside the upload
     // request: false = synchronous (default), true = default queue, or a
     // queue name string. Needs a running queue worker unless the host's
