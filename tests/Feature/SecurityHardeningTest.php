@@ -142,6 +142,27 @@ class SecurityHardeningTest extends TestCase
     }
 
     #[Test]
+    public function one_user_cannot_use_up_the_staging_allowance_of_others(): void
+    {
+        config([
+            'filemanager.extensions' => array_merge(config('filemanager.extensions'), ['archive' => ['zip']]),
+            'filemanager.max_staging_files_per_user' => 1,
+        ]);
+        $content = "PK\x03\x04".str_repeat('A', 1020);
+
+        $this->chunk('a.zip', $content, 'bytes 0-1023/4096')->assertOk();
+        $second = $this->chunk('b.zip', $content, 'bytes 0-1023/4096');
+
+        $this->assertSame(trans('filemanager::filemanager.too_many_uploads'), $second->json('files.0.error'));
+
+        $this->actingAsUser()->id = 2;
+        $other = $this->chunk('b.zip', $content, 'bytes 0-1023/4096');
+
+        $this->assertArrayNotHasKey('error', $other->json('files.0'));
+        $this->assertCount(2, glob(storage_path('app/filemanager-chunks/*')));
+    }
+
+    #[Test]
     public function the_default_image_pixel_limit_fits_a_128mb_memory_limit(): void
     {
         $this->assertLessThanOrEqual(12_000_000, (new FilemanagerConfig)->maxImagePixels());
